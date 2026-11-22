@@ -4,11 +4,12 @@ using BepInEx.Unity.IL2CPP;
 namespace SpellBrigadeMinimap
 {
     [BepInPlugin(Guid, Name, Version)]
+    [BepInDependency(MoreEventsBridge.PluginGuid, BepInDependency.DependencyFlags.SoftDependency)]
     public class Plugin : BasePlugin
     {
         public const string Guid = "SpellBrigadeMinimap";
         public const string Name = "Minimap";
-        public const string Version = "1.2.3";
+        public const string Version = "1.2.4";
 
         public override void Load()
         {

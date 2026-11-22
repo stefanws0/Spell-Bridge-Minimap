@@ -23,6 +23,7 @@ shared with everyone running it.
 
 ## Changelog
 
+- 1.2.4: finds the optional MoreEvents mod through BepInEx's plugin list (no change in how the map looks or works)
 - 1.2.3: new icon, and the package is now called Minimap (it was SpellBrigadeMinimap, uninstall that one)
 - 1.2.2: objectives show up as soon as the game points at them
 - 1.2.1: removed the Treasure Maps layer

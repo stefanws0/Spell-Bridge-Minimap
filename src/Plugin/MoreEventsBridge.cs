@@ -1,8 +1,8 @@
 using System;
 using System.Collections;
 using System.Collections.Generic;
-using System.Linq;
 using System.Reflection;
+using BepInEx.Unity.IL2CPP;
 using Unity.Netcode;
 using UnityEngine;
 using NVec2 = System.Numerics.Vector2;
@@ -25,6 +25,9 @@ namespace SpellBrigadeMinimap
     /// </summary>
     internal sealed class MoreEventsBridge
     {
+        /// <summary>MoreEvents' BepInEx plugin id (Plugin.cs lists it as an optional dependency, so it loads first).</summary>
+        public const string PluginGuid = "girthy_mods.MoreEvents";
+
         const int KindRing = 0, KindFollow = 1, KindSafe = 3;
 
         bool resolved, available;
@@ -87,7 +90,10 @@ namespace SpellBrigadeMinimap
         void Resolve()
         {
             resolved = true;
-            var asm = AppDomain.CurrentDomain.GetAssemblies().FirstOrDefault(a => a.GetName().Name == "MoreEvents");
+            // Ask BepInEx for the plugin by id (no search through the loaded assemblies).
+            Assembly asm = null;
+            if (IL2CPPChainloader.Instance.Plugins.TryGetValue(PluginGuid, out var info) && info.Instance != null)
+                asm = info.Instance.GetType().Assembly;
             if (asm == null)
             {
                 Mod.Log.LogInfo("MoreEvents isn't installed; event markers are off.");
