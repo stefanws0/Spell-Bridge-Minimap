@@ -18,7 +18,7 @@ namespace SpellBrigadeMinimap
         const float PinnedEnemySize = 18f;
         const float BossSize = 26f;
         static readonly Rgba EnemyOutline = new Rgba(20, 20, 22, 235);
-        static readonly Rgba TrailColor = new Rgba(214, 120, 255, 150);   // the jellyfish trail's violet glow
+        static readonly Rgba TrailColor = new Rgba(190, 28, 36, 175);    // the jellyfish trail: a deep red, darker than the swarm dots
         const float TrailRadius = 1.6f;
         const float SquareBorder = 2f;
         static readonly Color FrameColor = new Color(0.85f, 0.88f, 0.95f, 0.9f);
