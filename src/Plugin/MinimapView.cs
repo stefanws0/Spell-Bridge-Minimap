@@ -49,7 +49,11 @@ namespace SpellBrigadeMinimap
         readonly List<(float x, float y, int rank)> dotSpots = new List<(float, float, int)>();
         readonly Texture2D dotTexture;
         readonly Sprite pointer;
-        readonly Sprite glyphStone, glyphGlow;
+        /// <summary>
+        /// The glyph ring with 1..12 stones (index = stones): a lit glyph's ring runs down with its effect (stones
+        /// gone clockwise from the top), a charging one's fills up (stones come clockwise from the top).
+        /// </summary>
+        readonly Sprite[] glyphStones, glyphGlows, glyphFillStones, glyphFillGlows;
         readonly Sprite[] glyphKinds;   // indexed by GlyphShape (the game's MagicCircleType order)
         readonly Sprite disc, ring, arrow, diamond, roundShape, badgeRing, burst, burstErupting, burstSpent, portal, tornado, boss, ghost;
         readonly Sprite[] pieceSprites;
@@ -124,8 +128,17 @@ namespace SpellBrigadeMinimap
             ring = SpriteFactory.ToSprite(ShapeSprites.Ring(128, 0.03f));
             arrow = SpriteFactory.ToSprite(ShapeSprites.Arrow(32));
             pointer = SpriteFactory.ToSprite(ShapeSprites.Pointer(64));
-            glyphStone = SpriteFactory.ToSprite(ShapeSprites.GlyphStone(64));
-            glyphGlow = SpriteFactory.ToSprite(ShapeSprites.GlyphGlow(64));
+            glyphStones = new Sprite[ShapeSprites.GlyphBlocks + 1];
+            glyphGlows = new Sprite[ShapeSprites.GlyphBlocks + 1];
+            glyphFillStones = new Sprite[ShapeSprites.GlyphBlocks + 1];
+            glyphFillGlows = new Sprite[ShapeSprites.GlyphBlocks + 1];
+            for (int n = 1; n <= ShapeSprites.GlyphBlocks; n++)
+            {
+                glyphStones[n] = SpriteFactory.ToSprite(ShapeSprites.GlyphStone(64, n));
+                glyphGlows[n] = SpriteFactory.ToSprite(ShapeSprites.GlyphGlow(64, n));
+                glyphFillStones[n] = n == ShapeSprites.GlyphBlocks ? glyphStones[n] : SpriteFactory.ToSprite(ShapeSprites.GlyphStone(64, n, filling: true));
+                glyphFillGlows[n] = n == ShapeSprites.GlyphBlocks ? glyphGlows[n] : SpriteFactory.ToSprite(ShapeSprites.GlyphGlow(64, n, filling: true));
+            }
             var shapes = (GlyphShape[])System.Enum.GetValues(typeof(GlyphShape));
             glyphKinds = new Sprite[shapes.Length];
             for (int i = 0; i < shapes.Length; i++) glyphKinds[i] = SpriteFactory.ToSprite(ShapeSprites.GlyphKind(48, shapes[i]));
@@ -805,7 +818,7 @@ namespace SpellBrigadeMinimap
 
         /// <summary>
         /// True once this glyph's kind may be shown: someone in the party has had its pre-glow or the lit glyph on
-        /// screen (or HideUndiscoveredObjectives is off). A waiting glyph shows no kind.
+        /// screen during this lighting (or HideUndiscoveredObjectives is off). A waiting glyph shows no kind.
         /// </summary>
         bool GlyphRevealed(in RitualCircleDot c, ObjectiveDiscovery discovery)
             => c.State != GlyphState.Idle && (!cfg.HideUndiscoveredObjectives.Value || discovery.IsKnown(c.KindKey));
@@ -846,12 +859,21 @@ namespace SpellBrigadeMinimap
             }
             else return;
 
-            icons.Place(glyphStone, Color.white, at, size, 0f);
             int kind = (int)c.Type;
-            if (!revealed || kind < 0 || kind >= glyphKinds.Length) return;   // an empty glyph (or one nobody saw lit)
+            bool lit = revealed && kind >= 0 && kind < glyphKinds.Length;
+            // A charging glyph's stones come one by one, clockwise from the top, as it charges up; a working one's go
+            // the same way as its effect runs out. An empty one (or one nobody has seen this time) keeps them all.
+            int stones = ShapeSprites.GlyphBlocks;
+            bool filling = lit && c.State == GlyphState.Charging;
+            if (filling)
+                stones = TimerBlink.StonesLeft(c.Duration - c.TimeLeft, c.Duration, ShapeSprites.GlyphBlocks);
+            else if (lit && c.State == GlyphState.Working)
+                stones = TimerBlink.StonesLeft(c.TimeLeft, c.Duration, ShapeSprites.GlyphBlocks);
+            icons.Place((filling ? glyphFillStones : glyphStones)[stones], Color.white, at, size, 0f);
+            if (!lit) return;   // an empty glyph (or one nobody saw lit)
             // Faded while it's only the pre-glow of what's coming.
             float alpha = c.State == GlyphState.Working ? 1f : GlyphPreGlowAlpha;
-            icons.Place(glyphGlow, WithAlpha(tint, alpha), at, size, 0f);
+            icons.Place((filling ? glyphFillGlows : glyphGlows)[stones], WithAlpha(tint, alpha), at, size, 0f);
             icons.Place(ring, WithAlpha(IsBoon(c.Type) ? GlyphBoon : GlyphHarm, alpha), at, size * 1.12f, 0f);
             float inner = size * ShapeSprites.GlyphInner;
             // The game's own icon for the effect (a stat or element icon, in its own colours), else the minimap's

@@ -45,8 +45,10 @@ namespace SpellBrigadeMinimap
         public float Radius;
         public MagicCircleType Type;
         public GlyphState State;
-        /// <summary>Seconds of effect left while working (NaN otherwise or if not known).</summary>
+        /// <summary>Seconds of effect left while working, or of charge left while charging (NaN if not known).</summary>
         public float TimeLeft;
+        /// <summary>How long the effect (working) or the charge (charging) lasts in all (NaN if not known).</summary>
+        public float Duration;
         /// <summary>For the next glyph: seconds until it lights up (NaN if not known).</summary>
         public float StartsIn;
         /// <summary>Its location: same on every player's game (its rounded position).</summary>
@@ -137,6 +139,8 @@ namespace SpellBrigadeMinimap
             /// <summary>Its place in the controller's list (what <c>nextMagicCircleIndex</c> counts in), or -1.</summary>
             public int Index = -1;
             public float WorkingSince = -1f;
+            /// <summary>When this game first saw it charging (its pre-glow), or -1.</summary>
+            public float ChargingSince = -1f;
         }
         readonly Dictionary<IntPtr, TrackedGeyser> geysers = new Dictionary<IntPtr, TrackedGeyser>();
         int geyserLogs;
@@ -868,17 +872,28 @@ namespace SpellBrigadeMinimap
                     if (!working) t.WorkingSince = -1f;
                     else if (t.WorkingSince < 0f) t.WorkingSince = now;
                     if (on && !working) enabled++;
-                    float left = float.NaN;
+                    float left = float.NaN, duration = float.NaN;
                     var cfg = c.magicCircleConfiguration;
+                    bool charging = on && !working;
+                    if (!charging) t.ChargingSince = -1f;
+                    else if (t.ChargingSince < 0f) t.ChargingSince = now;
                     if (working && cfg != null && cfg.MagicCircleEffectActiveDuration > 0f)
-                        left = cfg.MagicCircleEffectActiveDuration - (now - t.WorkingSince);
+                    {
+                        duration = cfg.MagicCircleEffectActiveDuration;
+                        left = duration - (now - t.WorkingSince);
+                    }
+                    else if (charging && c.chargeTime > 0f)
+                    {
+                        duration = c.chargeTime;
+                        left = duration - (now - t.ChargingSince);
+                    }
                     var state = working ? GlyphState.Working : on ? GlyphState.Charging : GlyphState.Idle;
                     Vector3 p = GlyphCenter(c);
                     RitualCircles.Add(new RitualCircleDot
                     {
                         Pos = new NVec2(p.x, p.z), Radius = c.CalculateWorldRadius(), Type = c.magicCircleType,
-                        State = state, TimeLeft = left, Key = KeyOfPosition(p), World = p,
-                        KindKey = KeyOfPosition(p) | (((ulong)((int)c.magicCircleType + 1) & 0x7F) << 56),
+                        State = state, TimeLeft = left, Duration = duration, Key = KeyOfPosition(p), World = p,
+                        KindKey = KindKeyOf(KeyOfPosition(p), c.magicCircleType),
                         GameColor = on ? GlyphColors.Of(c) : null,
                         StartsIn = float.NaN,
                     });
@@ -911,6 +926,9 @@ namespace SpellBrigadeMinimap
         /// time. Keeps one per spot: the lit one (working before charging), else a single empty one, all with the
         /// spot's key so the empty glyph and the lit one count as the same place.
         /// </summary>
+        /// <summary>A glyph spot showing one kind: what counts as found for that kind there.</summary>
+        internal static ulong KindKeyOf(ulong spot, MagicCircleType type) => spot | (((ulong)((int)type + 1) & 0x7F) << 56);
+
         void MergeGlyphSpots()
         {
             for (int i = 0; i < RitualCircles.Count; i++)
@@ -925,6 +943,13 @@ namespace SpellBrigadeMinimap
                     RitualCircles[i] = keep;
                     RitualCircles.RemoveAt(j);
                 }
+            }
+            // A spot's kind keys hang off the spot's key, so they're the same whichever circle of the stack shows.
+            for (int i = 0; i < RitualCircles.Count; i++)
+            {
+                var d = RitualCircles[i];
+                d.KindKey = KindKeyOf(d.Key, d.Type);
+                RitualCircles[i] = d;
             }
         }
 

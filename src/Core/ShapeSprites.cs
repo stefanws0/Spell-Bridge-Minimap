@@ -350,13 +350,15 @@ namespace SpellBrigadeMinimap.Core
 
         /// <summary>
         /// An empty swamp glyph as the game shows it: a ring of mossy stone blocks around a cracked slab, in its own
-        /// colours (draw it white).
+        /// colours (draw it white). With fewer than <see cref="GlyphBlocks"/> <paramref name="stones"/>, the blocks
+        /// are gone clockwise from 12 o'clock, so a lit glyph's ring runs down like a clock as its effect runs out;
+        /// or, <paramref name="filling"/>, only the first ones from 12 o'clock stand, so a charging glyph's ring fills up.
         /// </summary>
-        public static PixelBuffer GlyphStone(int size) => Render(size, (u, v) =>
+        public static PixelBuffer GlyphStone(int size, int stones = GlyphBlocks, bool filling = false) => Render(size, (u, v) =>
         {
             float d = Distance(u, v);
-            if (InGlyphBlock(u, v, 0f))
-                return InGlyphBlock(u, v, 0.035f) ? (d > 0.42f ? GlyphStoneDark : GlyphStoneLight) : Border;
+            if (InGlyphBlock(u, v, 0f, stones, filling))
+                return InGlyphBlock(u, v, 0.035f, stones, filling) ? (d > 0.42f ? GlyphStoneDark : GlyphStoneLight) : Border;
             if (d <= GlyphInner * 0.5f)
             {
                 if (d > GlyphInner * 0.5f - 0.03f) return Border;
@@ -371,15 +373,29 @@ namespace SpellBrigadeMinimap.Core
         });
 
         /// <summary>The stone blocks of <see cref="GlyphStone"/> alone, in white: tinted, they're a lit glyph's glow.</summary>
-        public static PixelBuffer GlyphGlow(int size) => Render(size, (u, v) => InGlyphBlock(u, v, 0f) ? Rgba.White : Rgba.Clear);
+        public static PixelBuffer GlyphGlow(int size, int stones = GlyphBlocks, bool filling = false)
+            => Render(size, (u, v) => InGlyphBlock(u, v, 0f, stones, filling) ? Rgba.White : Rgba.Clear);
 
-        /// <summary>One of the 12 stone blocks in the glyph's ring (gaps between them), shrunk by <paramref name="inset"/>.</summary>
-        static bool InGlyphBlock(float u, float v, float inset)
+        /// <summary>How many stone blocks make up a glyph's ring.</summary>
+        public const int GlyphBlocks = 12;
+
+        /// <summary>
+        /// One of the stone blocks in the glyph's ring (gaps between them), shrunk by <paramref name="inset"/>; only
+        /// the last <paramref name="stones"/> counting clockwise from 12 o'clock (the first ones if <paramref name="filling"/>).
+        /// </summary>
+        static bool InGlyphBlock(float u, float v, float inset, int stones = GlyphBlocks, bool filling = false)
         {
             float d = Distance(u, v);
             float inner = GlyphInner * 0.5f + 0.04f + inset, outer = 0.5f - inset;
             if (d < inner || d > outer) return false;
-            double a = Math.Atan2(v - 0.5f, u - 0.5f) / (2 * Math.PI) * 12;
+            if (stones < GlyphBlocks)
+            {
+                double clock = Math.Atan2(u - 0.5f, v - 0.5f);           // clockwise from straight up
+                if (clock < 0) clock += 2 * Math.PI;
+                int block = (int)(clock / (2 * Math.PI) * GlyphBlocks);
+                if (filling ? block >= stones : block < GlyphBlocks - stones) return false;
+            }
+            double a = Math.Atan2(v - 0.5f, u - 0.5f) / (2 * Math.PI) * GlyphBlocks;
             double frac = a - Math.Floor(a);
             double gap = 0.09 + inset * 2.2 / Math.Max(0.05, d);
             return frac > gap && frac < 1 - gap * 0.4;

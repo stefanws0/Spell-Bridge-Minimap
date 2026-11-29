@@ -36,5 +36,17 @@ namespace SpellBrigadeMinimap.Core
             double phase = cycles - Math.Floor(cycles);
             return phase < 0.5;
         }
+
+        /// <summary>
+        /// How many of a glyph ring's <paramref name="blocks"/> stones still stand with <paramref name="remaining"/> of
+        /// <paramref name="duration"/> seconds left: one goes each 1/blocks of the time, the last one when it ends.
+        /// All of them when the time isn't known.
+        /// </summary>
+        public static int StonesLeft(float remaining, float duration, int blocks)
+        {
+            if (float.IsNaN(remaining) || float.IsNaN(duration) || duration <= 0f) return blocks;
+            int n = (int)Math.Ceiling(remaining / duration * blocks - 1e-4);
+            return Math.Max(1, Math.Min(blocks, n));
+        }
     }
 }
