@@ -5,8 +5,8 @@ A round minimap in the corner of the screen, styled like the game's own HUD.
 It shows a picture of the arena with its walls and rocks, enemies (a different shape per tier, so the big ones stand
 out), bosses, objectives and their pieces, pickups, teammates, and map features like geysers, tornadoes and portals.
 Objectives and pickups appear once someone in your party has seen them, and found objectives beyond the edge of the
-minimap get a pointer on its rim, like the game's own screen-edge pointers. On the swamp map a glyph shows with the game's
-icon for what it does once someone has seen it, and an objective's markers blink red in the last seconds of its time limit. MoreEvents targets show up too if you have that mod.
+minimap get a pointer on its rim, like the game's own screen-edge pointers. On the swamp map glyphs show as rings of stones
+once someone has seen them, lit ones with the game's icon for what they do, and an objective's markers blink red in the last seconds of its time limit. MoreEvents targets show up too if you have that mod.
 
 The map turns with the camera and moves out of the way when the game's HUD needs that corner.
 
@@ -24,6 +24,7 @@ shared with everyone running it.
 
 ## Changelog
 
+- 1.3.1: swamp glyphs drawn as the game's ring of stones, empty ones too once seen
 - 1.3.0: for the Sinking Murk update: swamp glyphs once seen, with the game's icon for what they do (ShowGlyphs), rim pointers for every found objective (EdgePointers), markers blink as an objective's time runs out
   (TimerWarningSeconds), the order objective numbered in order (ShowOrderNumbers), the swamp's jellyfish and their
   trails, and the swamp's and Endless elites as mini-bosses

@@ -89,7 +89,14 @@ namespace SpellBrigadeMinimap
             // (each kind at each location on its own, since a location shows a new kind each time).
             foreach (var g in glyphs)
             {
-                if (g.State == GlyphState.Idle || known.Contains(g.KindKey) || cam == null || !OnScreen(cam, g.World)) continue;
+                if (cam == null || !OnScreen(cam, g.World)) continue;
+                // Its spot (shown as an empty glyph from then on), seen in any state.
+                if (!known.Contains(g.Key))
+                {
+                    known.Add(g.Key);
+                    Share(nm, g.Key.ToString("x"));
+                }
+                if (g.State == GlyphState.Idle || known.Contains(g.KindKey)) continue;
                 known.Add(g.KindKey);
                 if (foundLogs++ < MaxFoundLogs) Mod.Log.LogInfo($"Glyph {g.Type} ({g.State}) found: on screen.");
                 Share(nm, g.KindKey.ToString("x"));

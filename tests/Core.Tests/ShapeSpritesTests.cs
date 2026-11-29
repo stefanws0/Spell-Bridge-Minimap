@@ -67,6 +67,19 @@ namespace SpellBrigadeMinimap.Tests
             Check.Equal((byte)0, img.GetPixel(8, 8).A, "clear between the arms");
         }
 
+        public static void EmptyGlyphIsARingOfStonesAroundASlab()
+        {
+            var img = ShapeSprites.GlyphStone(96);
+            Rgba slab = img.GetPixel(60, 40);
+            Check.True(slab.A > 200 && slab.G > slab.R && slab.G > slab.B, $"mossy slab inside: {slab}");
+            Rgba block = img.GetPixel(55, 88);
+            Check.True(block.A == 255 && block.G > 80, $"stone block in the ring: {block}");
+            Check.Equal((byte)0, img.GetPixel(1, 1).A, "clear corner");
+            var glow = ShapeSprites.GlyphGlow(96);
+            Check.Equal((byte)0, glow.GetPixel(48, 48).A, "the glow is only the blocks");
+            Check.True(glow.GetPixel(55, 88).A > 200, "glowing block");
+        }
+
         public static void BezelLooksLikeTheGameHudRings()
         {
             var img = ShapeSprites.Bezel(200);

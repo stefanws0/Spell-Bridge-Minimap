@@ -81,7 +81,7 @@ namespace SpellBrigadeMinimap
                 "An objective's markers (and a swamp ritual circle) blink in a warning colour during the last this many seconds of its time limit, faster as it runs out. 0 turns it off.",
                 new AcceptableValueRange<float>(0f, 60f)));
             ShowGlyphs = f.Bind("Layers", "ShowGlyphs", true,
-                "The swamp's glyphs (its ritual circles), once someone in the party has had the glyph or its faint pre-glow on screen (any glyph that's on, with HideUndiscoveredObjectives off): at its real size in its colour, with the game's icon for what it does on a badge, a green ring for a boon and red for harm. Lit ones get a pointer on the rim when they're off the map.");
+                "The swamp's glyphs (its ritual circles), drawn like the game's: a ring of stones. An empty one shows once someone in the party has had its spot on screen. A lit one (or its faint pre-glow) shows once someone has seen it lit: its stones glow in its colour, with the game's icon for what it does in the middle and a green ring for a boon or red for harm. Lit ones get a pointer on the rim when they're off the map. With HideUndiscoveredObjectives off, all of them show.");
             ShowOrderNumbers = f.Bind("Layers", "ShowOrderNumbers", true,
                 "Number the order objective's mushrooms or bonfires in the order to light them, with a ring on the next one. When the game decides each press by chance, only the ones already lit are numbered.");
 

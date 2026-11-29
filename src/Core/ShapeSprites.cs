@@ -343,6 +343,48 @@ namespace SpellBrigadeMinimap.Core
             return v <= top && v >= low && v >= bottom - 0.02f;
         }
 
+        static readonly Rgba GlyphStoneLight = new Rgba(150, 168, 118, 255), GlyphStoneDark = new Rgba(92, 108, 70, 255);
+        static readonly Rgba GlyphSlab = new Rgba(98, 116, 78, 240), GlyphCrack = new Rgba(44, 52, 34, 255);
+        /// <summary>How much of the size the stone ring's inside spans: lit glyphs put their effect icon in there.</summary>
+        public const float GlyphInner = 0.56f;
+
+        /// <summary>
+        /// An empty swamp glyph as the game shows it: a ring of mossy stone blocks around a cracked slab, in its own
+        /// colours (draw it white).
+        /// </summary>
+        public static PixelBuffer GlyphStone(int size) => Render(size, (u, v) =>
+        {
+            float d = Distance(u, v);
+            if (InGlyphBlock(u, v, 0f))
+                return InGlyphBlock(u, v, 0.035f) ? (d > 0.42f ? GlyphStoneDark : GlyphStoneLight) : Border;
+            if (d <= GlyphInner * 0.5f)
+            {
+                if (d > GlyphInner * 0.5f - 0.03f) return Border;
+                // Three cracks across the slab, like the game's split stone.
+                float dx = u - 0.5f, dy = v - 0.5f;
+                if (Math.Abs(dy - 0.35f * dx) < 0.012f || Math.Abs(dx + 0.55f * dy - 0.04f) < 0.012f && dy > -0.02f
+                    || Math.Abs(dy + 1.6f * dx + 0.05f) < 0.014f && dx < 0f)
+                    return GlyphCrack;
+                return GlyphSlab;
+            }
+            return Rgba.Clear;
+        });
+
+        /// <summary>The stone blocks of <see cref="GlyphStone"/> alone, in white: tinted, they're a lit glyph's glow.</summary>
+        public static PixelBuffer GlyphGlow(int size) => Render(size, (u, v) => InGlyphBlock(u, v, 0f) ? Rgba.White : Rgba.Clear);
+
+        /// <summary>One of the 12 stone blocks in the glyph's ring (gaps between them), shrunk by <paramref name="inset"/>.</summary>
+        static bool InGlyphBlock(float u, float v, float inset)
+        {
+            float d = Distance(u, v);
+            float inner = GlyphInner * 0.5f + 0.04f + inset, outer = 0.5f - inset;
+            if (d < inner || d > outer) return false;
+            double a = Math.Atan2(v - 0.5f, u - 0.5f) / (2 * Math.PI) * 12;
+            double frac = a - Math.Floor(a);
+            double gap = 0.09 + inset * 2.2 / Math.Max(0.05, d);
+            return frac > gap && frac < 1 - gap * 0.4;
+        }
+
         /// <summary>A collect-objective mushroom: red cap with white spots on a cream stem.</summary>
         public static PixelBuffer Mushroom(int size) => Outlined(size, InMushroom, (u, v) =>
         {
