@@ -211,6 +211,8 @@ namespace SpellBrigadeMinimap
             orderLogged = false;
             orderNumbersLogged = false;
             circlesLogged = false;
+            glyphLogs = 0;
+            nextGlyphLog = 0f;
             pillarOfTarget.Clear();
             ghostPosValid = false;
             typeInfo.Clear();
@@ -771,16 +773,16 @@ namespace SpellBrigadeMinimap
                 var seen = new HashSet<IntPtr>();
                 if (list != null)
                     for (int i = 0; i < list.Count; i++) Track(list[i], i);
-                else
-                {
-                    var found = UnityEngine.Object.FindObjectsOfType<MagicCircle>();
-                    for (int i = 0; i < found.Length; i++) Track(found[i], -1);
-                }
+                // Also every glyph in the scene the controller's list doesn't hold (in case it holds templates).
+                var found = UnityEngine.Object.FindObjectsOfType<MagicCircle>();
+                for (int i = 0; i < found.Length; i++)
+                    if (found[i] != null && !seen.Contains(found[i].Pointer)) Track(found[i], -1);
                 foreach (var key in ritualCircles.Keys.Where(k => !seen.Contains(k)).ToList()) ritualCircles.Remove(key);
 
                 void Track(MagicCircle c, int index)
                 {
-                    if (c == null) return;
+                    // Prefabs and other assets aren't in a scene: they're not on the map.
+                    if (c == null || !c.gameObject.scene.IsValid()) return;
                     seen.Add(c.Pointer);
                     if (!ritualCircles.TryGetValue(c.Pointer, out var t))
                         ritualCircles[c.Pointer] = t = new TrackedCircle { Circle = c };
@@ -913,6 +915,46 @@ namespace SpellBrigadeMinimap
                 circlesLogged = true;
                 Mod.Log.LogInfo($"Glyphs: {ritualCircles.Count} in the level, {enabled} switched on and not working, next is #{nextGlyph} in {startsIn:0.#} s.");
             }
+            LogGlyphDetails(now);
+        }
+
+        float nextGlyphLog;
+        int glyphLogs;
+        const int MaxGlyphLogs = 15;
+
+        /// <summary>
+        /// Every 10 seconds (15 times a run): each glyph's raw state, for checking the glyph layer against the game.
+        /// </summary>
+        void LogGlyphDetails(float now)
+        {
+            if (glyphLogs >= MaxGlyphLogs || now < nextGlyphLog) return;
+            nextGlyphLog = now + 10f;
+            glyphLogs++;
+            try
+            {
+                double server = double.NaN;
+                var nm = NetworkManager.Singleton;
+                if (nm != null) server = nm.ServerTime.Time;
+                var sb = new System.Text.StringBuilder();
+                sb.Append($"Glyph check {glyphLogs}: time {now:0.0}, server {server:0.0}, you at {Center.X:0},{Center.Y:0}, next #{nextGlyph} at {nextGlyphAt:0.0}.");
+                foreach (var t in ritualCircles.Values)
+                {
+                    var c = t.Circle;
+                    if (c == null) continue;
+                    Vector3 p = c.transform.position;
+                    string visual = "";
+                    try
+                    {
+                        var bv = c.baseVisual;
+                        if (bv != null) { Vector3 v = bv.transform.position; visual = $", visual at {v.x:0},{v.z:0} {(bv.gameObject.activeInHierarchy ? "shown" : "hidden")}"; }
+                    }
+                    catch { }
+                    sb.Append($"\n  #{t.Index} '{c.name}' {c.magicCircleType} at {p.x:0},{p.z:0} r {c.CalculateWorldRadius():0.#}{visual}; active {c.gameObject.activeInHierarchy}, enabled {c.enabled}, applying {c.isApplyingEffect}, despawning {c.isDespawning}, spawn {c.spawnTimestamp:0.0}, effect {c.startEffectTimestamp:0.0}, despawn {c.startDespawnTimestamp:0.0}, charge {c.chargeTime:0.0}");
+                }
+                foreach (var d in RitualCircles) sb.Append($"\n  drawn: {d.Type} at {d.Pos.X:0},{d.Pos.Y:0} {d.State}");
+                Mod.Log.LogInfo(sb.ToString());
+            }
+            catch (Exception e) { LogOnce.Error("logging the glyphs", e); }
         }
 
         /// <summary>The controller's next glyph and when it lights (on the network clock), or -1 / NaN.</summary>
