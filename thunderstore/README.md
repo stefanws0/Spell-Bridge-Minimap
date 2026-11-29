@@ -26,8 +26,8 @@ shared with everyone running it.
 
 - 1.3.0: for the Sinking Murk update: every swamp glyph on the map, with the next one to light and its countdown
   (ShowGlyphs), rim pointers for every found objective (EdgePointers), markers blink as an objective's time runs out
-  (TimerWarningSeconds), the order objective numbered in order (ShowOrderNumbers), and the swamp's and Endless elites
-  as mini-bosses
+  (TimerWarningSeconds), the order objective numbered in order (ShowOrderNumbers), the swamp's jellyfish and their
+  trails, and the swamp's and Endless elites as mini-bosses
 - 1.2.4: finds the optional MoreEvents mod through BepInEx's plugin list (no change in how the map looks or works)
 - 1.2.3: new icon, and the package is now called Minimap (it was SpellBrigadeMinimap, uninstall that one)
 - 1.2.2: objectives show up as soon as the game points at them

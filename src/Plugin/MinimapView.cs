@@ -18,6 +18,8 @@ namespace SpellBrigadeMinimap
         const float PinnedEnemySize = 18f;
         const float BossSize = 26f;
         static readonly Rgba EnemyOutline = new Rgba(20, 20, 22, 235);
+        static readonly Rgba TrailColor = new Rgba(214, 120, 255, 150);   // the jellyfish trail's violet glow
+        const float TrailRadius = 1.6f;
         const float SquareBorder = 2f;
         static readonly Color FrameColor = new Color(0.85f, 0.88f, 0.95f, 0.9f);
         static readonly Color Background = new Color(0.09f, 0.09f, 0.1f, 0.92f);
@@ -358,6 +360,14 @@ namespace SpellBrigadeMinimap
                 // stands out on any ground (the ice map's red bushes included).
                 float toPx = DotTextureSize / (2f * view.HalfSize);
                 dotSpots.Clear();
+                // The jellyfish's damaging trails first, under every enemy: small glowing dots.
+                foreach (var t in s.TrailDots)
+                {
+                    NVec2 p = MapMath.WorldToPanel(view, t);
+                    if (!MapMath.IsInside(p, view.HalfSize)) continue;
+                    any = true;
+                    dotPixels.FillCircle((p.X + view.HalfSize) * toPx, (p.Y + view.HalfSize) * toPx, TrailRadius, TrailColor);
+                }
                 foreach (var e in s.Enemies)
                 {
                     NVec2 p = MapMath.WorldToPanel(view, e.Pos);

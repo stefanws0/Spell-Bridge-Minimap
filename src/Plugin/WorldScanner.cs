@@ -170,6 +170,15 @@ namespace SpellBrigadeMinimap
         bool ghostPosValid;
         const float GhostTurnDistance = 0.02f;   // the ghost must move this far in a frame to turn the arrow
 
+        /// <summary>Where the jellyfish (swamp event enemies) have left their damaging trail, right now.</summary>
+        public readonly List<NVec2> TrailDots = new List<NVec2>();
+        // The jellyfish aren't in Enemy.AllEnemies (they're their own event enemy), so they're looked up once a
+        // second, as are their trails; their positions are read every enemy scan.
+        readonly List<JellyfishEventEnemyController> jellyfish = new List<JellyfishEventEnemyController>();
+        readonly List<JellyfishDamageTrail> jellyTrails = new List<JellyfishDamageTrail>();
+        float nextJellyLookup;
+        bool jellyLogged;
+
         /// <summary>Bosses right now (drawn as their own icon, not a dot).</summary>
         public readonly List<NVec2> Bosses = new List<NVec2>();
         /// <summary>Enemies the game points at from the screen edge right now (drawn by their rank's mark, pinned to the edge off the map).</summary>
@@ -208,6 +217,11 @@ namespace SpellBrigadeMinimap
             ranker = new EnemyRanker(Mod.Settings.BigEnemyHealth.Value, Mod.Settings.HeavyEnemyHealth.Value, SwarmMinCount);
             PointedEnemies.Clear();
             enemyOfTarget.Clear();
+            jellyfish.Clear();
+            jellyTrails.Clear();
+            TrailDots.Clear();
+            nextJellyLookup = 0f;
+            jellyLogged = false;
             pieceObjectTargets.Clear();
             Players.Clear();
             Enemies.Clear();
@@ -254,7 +268,11 @@ namespace SpellBrigadeMinimap
                 TrackRitualCircles();
             }
 
-            if (!wantEnemies) Enemies.Clear();
+            if (!wantEnemies)
+            {
+                Enemies.Clear();
+                TrailDots.Clear();
+            }
             else if (now >= nextEnemyScan)
             {
                 nextEnemyScan = now + EnemyInterval;
@@ -402,6 +420,7 @@ namespace SpellBrigadeMinimap
                 ranker.Observe(info.Type, info.BaseHealth);
                 scanned.Add((e.transform.position, info));
             }
+            AddJellyfish();
             float swarmBefore = ranker.SwarmHealth;
             ranker.EndScan();
             if (ranker.SwarmHealth != swarmBefore)
@@ -414,6 +433,84 @@ namespace SpellBrigadeMinimap
                 if (rank == EnemyRank.Boss) Bosses.Add(p);
                 else Enemies.Add(new EnemyDot { Pos = p, Rank = rank });
             }
+        }
+
+        /// <summary>
+        /// The swamp's jellyfish event: its jellyfish (ranked by their health like any enemy) and the trail each
+        /// leaves behind.
+        /// </summary>
+        void AddJellyfish()
+        {
+            float now = Time.unscaledTime;
+            if (now >= nextJellyLookup)
+            {
+                nextJellyLookup = now + 1f;
+                jellyfish.Clear();
+                jellyTrails.Clear();
+                try
+                {
+                    var found = UnityEngine.Object.FindObjectsOfType<JellyfishEventEnemyController>();
+                    for (int i = 0; i < found.Length; i++) if (found[i] != null) jellyfish.Add(found[i]);
+                    var trails = UnityEngine.Object.FindObjectsOfType<JellyfishDamageTrail>();
+                    for (int i = 0; i < trails.Length; i++) if (trails[i] != null) jellyTrails.Add(trails[i]);
+                }
+                catch (Exception e) { LogOnce.Error("finding the jellyfish", e); }
+                if (!jellyLogged && jellyfish.Count > 0)
+                {
+                    jellyLogged = true;
+                    Mod.Log.LogInfo($"Jellyfish event: {jellyfish.Count} jellyfish, {jellyTrails.Count} trails.");
+                }
+            }
+
+            foreach (var j in jellyfish)
+            {
+                try
+                {
+                    if (j == null || !j.isActiveAndEnabled) continue;
+                    var info = JellyfishInfo(j);
+                    scanned.Add((j.transform.position, info));
+                }
+                catch { } // destroyed between lookups
+            }
+
+            TrailDots.Clear();
+            foreach (var t in jellyTrails)
+            {
+                try
+                {
+                    if (t == null || !t.isActiveAndEnabled) continue;
+                    var segments = t.Segments;
+                    if (segments == null) continue;
+                    for (int i = 0; i < segments.Count; i++)
+                    {
+                        var seg = segments[i];
+                        if (seg == null || !seg.isActiveAndEnabled) continue;
+                        Vector3 p = seg.transform.position;
+                        TrailDots.Add(new NVec2(p.x, p.z));
+                    }
+                }
+                catch { } // despawned between lookups
+            }
+        }
+
+        EnemyTypeInfo JellyfishInfo(JellyfishEventEnemyController j)
+        {
+            int key = (int)EnemyType.Jellyfish;
+            if (typeInfo.TryGetValue(key, out var info)) return info;
+            info = new EnemyTypeInfo { Type = key };
+            try
+            {
+                var hc = j.enemyHealthContainer;
+                if (hc != null)
+                {
+                    info.BaseHealth = hc.maxHealth;
+                    info.Boss = hc.isBoss;
+                }
+            }
+            catch (Exception ex) { LogOnce.Error("reading a jellyfish's health", ex); }
+            typeInfo[key] = info;
+            if (loggedTypes.Add(key)) Mod.Log.LogInfo($"Enemy Jellyfish: base health {info.BaseHealth:0.#}.");
+            return info;
         }
 
         EnemyTypeInfo InfoFor(Enemy e)
