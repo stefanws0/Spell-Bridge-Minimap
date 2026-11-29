@@ -27,6 +27,17 @@ namespace SpellBrigadeMinimap.Tests
             Check.Equal((byte)0, img.GetPixel(16, 2).A, "notch at the bottom");
         }
 
+        public static void PointerIsADarkBubbleWithATipAtTheTop()
+        {
+            var img = ShapeSprites.Pointer(64);
+            Rgba middle = img.GetPixel(32, (int)(64 * ShapeSprites.PointerDiscV));
+            Check.True(middle.A > 200 && middle.R < 40, $"dark fill where the icon goes: {middle}");
+            Check.Equal(new Rgba(255, 255, 255, 255), img.GetPixel(32, 4), "white rim at the bottom");
+            Check.True(img.GetPixel(32, 60).A > 0, "tip near the top");
+            Check.Equal((byte)0, img.GetPixel(14, 58).A, "clear beside the tip");
+            Check.Equal((byte)0, img.GetPixel(1, 1).A, "clear corner");
+        }
+
         public static void BezelLooksLikeTheGameHudRings()
         {
             var img = ShapeSprites.Bezel(200);

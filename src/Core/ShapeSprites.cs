@@ -32,6 +32,38 @@ namespace SpellBrigadeMinimap.Core
             return inner ? Rgba.White : Border;
         });
 
+        // The pointer bubble: a disc whose centre sits below the sprite's middle, drawn out to a tip at the top.
+        public const float PointerDiscV = 0.4f, PointerDiscRadius = 0.36f, PointerTipV = 0.98f;
+        static readonly Rgba PointerFill = new Rgba(24, 24, 26, 235);
+
+        /// <summary>
+        /// An off-map pointer like the game's screen-edge pointers: a dark bubble with a white rim that narrows to a
+        /// tip at the top (+Y). Turn it so the tip faces the target; the icon goes on the disc's centre
+        /// (<see cref="PointerDiscV"/>). The rim is white so tinting colours it; the fill stays dark.
+        /// </summary>
+        public static PixelBuffer Pointer(int size) => Render(size, (u, v) =>
+        {
+            if (!InPointer(u, v, 0f)) return Rgba.Clear;
+            return InPointer(u, v, 0.075f) ? PointerFill : Rgba.White;
+        });
+
+        /// <summary>Inside the pointer bubble shrunk by <paramref name="inset"/> (a fraction of the size).</summary>
+        static bool InPointer(float u, float v, float inset)
+        {
+            float r = PointerDiscRadius - inset;
+            float dx = u - 0.5f, dy = v - PointerDiscV;
+            if (dx * dx + dy * dy <= r * r) return true;
+            // The tip: the two tangents from the tip point to the disc, pulled in by the inset.
+            float tip = PointerTipV - inset * 1.6f;
+            float d = tip - PointerDiscV;
+            if (d <= r || v > tip) return false;
+            // Straight sides from the tip to where they touch the disc; below that point the disc is the outline.
+            float sinA = r / d, cosA = (float)Math.Sqrt(1f - sinA * sinA);
+            if (v < PointerDiscV + r * sinA) return false;
+            float half = (tip - v) * sinA / cosA;
+            return Math.Abs(dx) <= half;
+        }
+
         /// <summary>A diamond (square rotated 45°) with a dark border.</summary>
         public static PixelBuffer Diamond(int size, float border) => Render(size, (u, v) =>
         {

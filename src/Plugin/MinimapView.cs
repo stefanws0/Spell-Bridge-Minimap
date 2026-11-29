@@ -46,6 +46,7 @@ namespace SpellBrigadeMinimap
         readonly PixelBuffer dotPixels = new PixelBuffer(DotTextureSize, DotTextureSize);
         readonly List<(float x, float y, int rank)> dotSpots = new List<(float, float, int)>();
         readonly Texture2D dotTexture;
+        readonly Sprite pointer;
         readonly Sprite disc, ring, arrow, diamond, roundShape, badgeRing, burst, burstErupting, burstSpent, portal, tornado, boss, ghost;
         readonly Sprite[] pieceSprites;
         readonly Sprite crosshair;
@@ -72,6 +73,8 @@ namespace SpellBrigadeMinimap
         static readonly Rgba CounterText = new Rgba(253, 248, 206);
         static readonly Rgba CounterPill = new Rgba(24, 24, 26, 235);
         const float GhostSize = 16f, PillarSize = 18f;
+        // Off-map pointers: the bubble's size for an icon of size 1, and how much of the bubble's disc the icon fills.
+        const float PointerScale = 1.45f, PointerIconShare = 0.62f;
         // Objective colours (the game's icons are white copies the minimap tints): blue for most, the herding pen
         // green, objects to push yellow until they're in the zone, the hunt target gold, the sacrifice red, and the
         // clean objective its goo's colour (ObjectivePieces.GooColour).
@@ -103,6 +106,7 @@ namespace SpellBrigadeMinimap
             disc = SpriteFactory.ToSprite(ShapeSprites.Disc(32, 0.12f));
             ring = SpriteFactory.ToSprite(ShapeSprites.Ring(128, 0.03f));
             arrow = SpriteFactory.ToSprite(ShapeSprites.Arrow(32));
+            pointer = SpriteFactory.ToSprite(ShapeSprites.Pointer(64));
             diamond = SpriteFactory.ToSprite(ShapeSprites.Diamond(32, 0.1f));
             roundShape = SpriteFactory.ToSprite(ShapeSprites.Disc(256, 0f));
             badgeRing = SpriteFactory.ToSprite(ShapeSprites.Ring(64, 0.12f));
@@ -363,7 +367,7 @@ namespace SpellBrigadeMinimap
             if (poi.Pillar != null)
             {
                 // An order-objective bonfire: the game's icon in its current state's colour, pinned to the edge
-                // while the game points at it.
+                // while the game points at it (always, with EdgePointers on Objectives or Everything).
                 Color c = PillarIdle;
                 try
                 {
@@ -372,7 +376,7 @@ namespace SpellBrigadeMinimap
                       : st == OrderObjectiveInteractableState.Incorrect ? PillarWrong : PillarIdle;
                 }
                 catch { } // despawned
-                DrawIcon(p, PillarSize, view.HalfSize, c, poi.WhiteSprite != null ? poi.WhiteSprite : GameIcons.White(GameIcons.Order), pin: poi.Shown);
+                DrawIcon(p, PillarSize, view.HalfSize, c, poi.WhiteSprite != null ? poi.WhiteSprite : GameIcons.White(GameIcons.Order), pin: poi.Shown || PinObjectives);
                 return;
             }
             if (poi.Kind == PoiKind.Objective)
@@ -438,7 +442,7 @@ namespace SpellBrigadeMinimap
                             icons.Place(disc, GuideColor, ToUnity(d), GuideDotSize, 0f);
                     }
                 }
-                bool pointed = o.IsPointedAt(piece.Target);
+                bool pointed = o.IsPointedAt(piece.Target) || PinPieces;
                 Sprite icon = PieceIcon(o, piece.Target, piece.Kind);
                 if (icon != null || piece.Kind == PieceKind.Mushroom)
                 {
@@ -680,9 +684,34 @@ namespace SpellBrigadeMinimap
                 return;
             }
             if (!pin) return;
-            EdgePin(p, size, half, out Vector2 iconAt, out Vector2 arrowAt, out float angle);
-            PlaceIcon(iconAt, size * 0.8f, color, white);
-            icons.Place(arrow, color == Color.white ? Cream : WithAlpha(color, 1f), arrowAt, 10f, angle - 90f);
+            PlacePointer(p, size, half, color == Color.white ? Cream : WithAlpha(color, 1f), out Vector2 iconAt);
+            PlaceIcon(iconAt, size * PointerIconShare, color, white);
+        }
+
+        /// <summary>Every found objective is pinned to the rim, not only while the game points at it.</summary>
+        bool PinObjectives => cfg.EdgePointers.Value != EdgePointerMode.GameOnly;
+
+        /// <summary>Every found piece (mushroom, object to push, llama, statue) is pinned to the rim too.</summary>
+        bool PinPieces => cfg.EdgePointers.Value == EdgePointerMode.Everything;
+
+        /// <summary>
+        /// A pointer bubble on the rim for something off the map at <paramref name="p"/>, its tip towards it, like
+        /// the game's screen-edge pointers: dark inside, its rim in <paramref name="rim"/>. Returns where the icon
+        /// goes (the bubble's round part).
+        /// </summary>
+        void PlacePointer(NVec2 p, float iconSize, float half, Color rim, out Vector2 iconAt)
+        {
+            float bubble = iconSize * PointerScale;
+            NVec2 at;
+            float angle;
+            if (round) MapMath.ClampToCircle(p, half, bubble * 0.5f + 1f, out at, out angle);
+            else MapMath.ClampToEdge(p, half, bubble * 0.5f + 1f, out at, out angle);
+            Vector2 centre = ToUnity(at);
+            icons.Place(pointer, rim, centre, bubble, angle - 90f);
+            float rad = angle * Mathf.Deg2Rad;
+            // The round part sits below the sprite's middle, away from the tip.
+            float back = (ShapeSprites.PointerDiscV - 0.5f) * bubble;
+            iconAt = centre + new Vector2(Mathf.Cos(rad), Mathf.Sin(rad)) * back;
         }
 
         /// <summary>
