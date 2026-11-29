@@ -895,12 +895,37 @@ namespace SpellBrigadeMinimap
                     d.State = GlyphState.Idle;
                     RitualCircles[i] = d;
                 }
+            MergeGlyphSpots();
             if (!circlesLogged)
             {
                 circlesLogged = true;
-                Mod.Log.LogInfo($"Glyphs: {ritualCircles.Count} in the level, {enabled} switched on and not working.");
+                Mod.Log.LogInfo($"Glyphs: {ritualCircles.Count} in the level at {RitualCircles.Count} spots, {enabled} switched on and not working.");
             }
             LogGlyphDetails(now);
+        }
+
+        const float SameSpot = 3f;   // world units: glyphs closer than this are one spot
+
+        /// <summary>
+        /// Each glyph spot holds one glyph of every kind on top of each other (7 per spot), only one of them lit at a
+        /// time. Keeps one per spot: the lit one (working before charging), else a single empty one, all with the
+        /// spot's key so the empty glyph and the lit one count as the same place.
+        /// </summary>
+        void MergeGlyphSpots()
+        {
+            for (int i = 0; i < RitualCircles.Count; i++)
+            {
+                for (int j = RitualCircles.Count - 1; j > i; j--)
+                {
+                    var a = RitualCircles[i];
+                    var b = RitualCircles[j];
+                    if (NVec2.DistanceSquared(a.Pos, b.Pos) > SameSpot * SameSpot) continue;
+                    var keep = b.State > a.State ? b : a;
+                    keep.Key = Math.Min(a.Key, b.Key);
+                    RitualCircles[i] = keep;
+                    RitualCircles.RemoveAt(j);
+                }
+            }
         }
 
         float nextGlyphLog;
