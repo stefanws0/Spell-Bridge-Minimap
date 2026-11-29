@@ -87,7 +87,7 @@ namespace SpellBrigadeMinimap
         static readonly Rgba OrderNumberText = new Rgba(253, 248, 206), OrderNumberPill = new Rgba(24, 24, 26, 235);
         readonly Dictionary<int, Sprite> orderNumbers = new Dictionary<int, Sprite>();
         // Swamp ritual circles, by MagicCircleType: buffs in cool or green colours, harm in hot or dark ones.
-        const float GlyphIdleAlpha = 0.4f, GlyphFillAlpha = 0.18f, GlyphIconSize = 20f, GlyphPreGlowAlpha = 0.6f;
+        const float GlyphIdleAlpha = 0.4f, GlyphFillAlpha = 0.18f, GlyphIconSize = 20f, GlyphAreaMinShare = 1.8f, GlyphPreGlowAlpha = 0.6f;
         // A glyph whose kind nobody has seen yet: a neutral stone grey. Its badge's ring: green for a boon, red for harm.
         static readonly Color GlyphUnknown = new Color(0.78f, 0.8f, 0.74f, 1f);
         static readonly Color GlyphBoon = new Color(0.47f, 0.86f, 0.55f, 1f), GlyphHarm = new Color(0.96f, 0.3f, 0.28f, 1f);
@@ -267,7 +267,9 @@ namespace SpellBrigadeMinimap
                     // (blinking as its effect runs out).
                     if (!GlyphRevealed(c, discovery)) continue;
                     Vector2 at = ToUnity(MapMath.WorldToPanel(view, c.Pos));
-                    float d = Mathf.Max(6f, c.Radius * 2f * scale);
+                    float d = c.Radius * 2f * scale;
+                    // Zoomed out, the area is about the icon's size: its ring would sit right on the icon's rings.
+                    if (d < GlyphIconSize * GlyphAreaMinShare) continue;
                     Color tint = GlyphTint(c, discovery);
                     float ringAlpha = c.State == GlyphState.Idle ? GlyphIdleAlpha
                                     : c.State == GlyphState.Next ? 0.55f + 0.35f * Mathf.Sin(now * 5f)
@@ -855,7 +857,7 @@ namespace SpellBrigadeMinimap
             // The game's own icon for the effect (a stat or element icon, in its own colours), else the minimap's
             // symbol in the kind's colour.
             var game = GlyphIcons.For(c.Type);
-            if (game != null) icons.Place(game, new Color(1f, 1f, 1f, alpha), at, Fit(game, inner * 0.95f), 0f);
+            if (game != null) icons.Place(game, new Color(1f, 1f, 1f, alpha), at, Fit(game, inner * 1.15f), 0f);
             else icons.Place(glyphKinds[kind], WithAlpha(tint, alpha), at, inner * 0.85f, 0f);
         }
 
