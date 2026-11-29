@@ -5,8 +5,8 @@ A round minimap in the corner of the screen, styled like the game's own HUD.
 It shows a picture of the arena with its walls and rocks, enemies (a different shape per tier, so the big ones stand
 out), bosses, objectives and their pieces, pickups, teammates, and map features like geysers, tornadoes and portals.
 Objectives and pickups appear once someone in your party has seen them, and found objectives beyond the edge of the
-minimap get a pointer on its rim, like the game's own screen-edge pointers. The order objective's glyphs are numbered
-in the order to light them, and an objective's markers blink red in the last seconds of its time limit. MoreEvents targets show up too if you have that mod.
+minimap get a pointer on its rim, like the game's own screen-edge pointers. On the swamp map every glyph is marked, with
+a countdown on the one that lights up next and its kind and colour once someone has seen it, and an objective's markers blink red in the last seconds of its time limit. MoreEvents targets show up too if you have that mod.
 
 The map turns with the camera and moves out of the way when the game's HUD needs that corner.
 
@@ -24,9 +24,10 @@ shared with everyone running it.
 
 ## Changelog
 
-- 1.3.0: for the Sinking Murk update: glyphs numbered in order with a ring on the next one, rim pointers for every found
-  objective (setting EdgePointers), markers blink as an objective's time runs out (TimerWarningSeconds), the swamp's
-  ritual circles, and the swamp's and Endless elites as mini-bosses
+- 1.3.0: for the Sinking Murk update: every swamp glyph on the map, with the next one to light and its countdown
+  (ShowGlyphs), rim pointers for every found objective (EdgePointers), markers blink as an objective's time runs out
+  (TimerWarningSeconds), the order objective numbered in order (ShowOrderNumbers), and the swamp's and Endless elites
+  as mini-bosses
 - 1.2.4: finds the optional MoreEvents mod through BepInEx's plugin list (no change in how the map looks or works)
 - 1.2.3: new icon, and the package is now called Minimap (it was SpellBrigadeMinimap, uninstall that one)
 - 1.2.2: objectives show up as soon as the game points at them

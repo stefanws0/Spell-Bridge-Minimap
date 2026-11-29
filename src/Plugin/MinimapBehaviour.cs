@@ -63,8 +63,8 @@ namespace SpellBrigadeMinimap
             }
             if (rm.Pointer != runPtr) StartRun(rm);
 
-            scanner.Tick(now, cfg.ShowEnemies.Value, cfg.ShowObjectives.Value || cfg.ShowPickups.Value, cfg.ShowMapFeatures.Value);
-            discovery.Tick(now, scanner.Pois, scanner.Objectives);
+            scanner.Tick(now, cfg.ShowEnemies.Value, cfg.ShowObjectives.Value || cfg.ShowPickups.Value, cfg.ShowMapFeatures.Value || cfg.ShowGlyphs.Value);
+            discovery.Tick(now, scanner.Pois, scanner.Objectives, scanner.RitualCircles);
 
             // Map the level as early as possible: from the player (even mid-air while dropping in), or from a
             // spawn point in the level if the player hasn't appeared yet.

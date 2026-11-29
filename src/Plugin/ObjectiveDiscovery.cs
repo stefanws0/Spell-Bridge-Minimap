@@ -42,7 +42,7 @@ namespace SpellBrigadeMinimap
             foundLogs = 0;
         }
 
-        public void Tick(float now, List<Poi> pois, ObjectivePieces pieces)
+        public void Tick(float now, List<Poi> pois, ObjectivePieces pieces, List<RitualCircleDot> glyphs)
         {
             current = this;
             NetworkManager nm = null;
@@ -83,6 +83,16 @@ namespace SpellBrigadeMinimap
                 if (foundLogs++ < MaxFoundLogs)
                     Mod.Log.LogInfo($"{(zone.Icon == GameIcons.PushZone ? "Push zone" : "Herding pen")} found: on screen.");
                 Share(nm, zone.Key.ToString("x"));
+            }
+
+            // A swamp glyph's kind: found once its faint pre-glow or the lit glyph has been on someone's screen
+            // (each kind at each location on its own, since a location shows a new kind each time).
+            foreach (var g in glyphs)
+            {
+                if (g.State == GlyphState.Idle || known.Contains(g.KindKey) || cam == null || !OnScreen(cam, g.World)) continue;
+                known.Add(g.KindKey);
+                if (foundLogs++ < MaxFoundLogs) Mod.Log.LogInfo($"Glyph {g.Type} ({g.State}) found: on screen.");
+                Share(nm, g.KindKey.ToString("x"));
             }
 
             if (Hosting(nm) && known.Count > 0 && now >= nextRebroadcast)

@@ -24,7 +24,7 @@ namespace SpellBrigadeMinimap
         public readonly ConfigEntry<bool> HideUndiscoveredObjectives, SaveDebugImages;
         public readonly ConfigEntry<EdgePointerMode> EdgePointers;
         public readonly ConfigEntry<float> TimerWarningSeconds;
-        public readonly ConfigEntry<bool> ShowGlyphOrder;
+        public readonly ConfigEntry<bool> ShowGlyphs, ShowOrderNumbers;
 
         public MinimapConfig(ConfigFile f)
         {
@@ -80,8 +80,10 @@ namespace SpellBrigadeMinimap
             TimerWarningSeconds = f.Bind("Layers", "TimerWarningSeconds", 10f, new ConfigDescription(
                 "An objective's markers (and a swamp ritual circle) blink in a warning colour during the last this many seconds of its time limit, faster as it runs out. 0 turns it off.",
                 new AcceptableValueRange<float>(0f, 60f)));
-            ShowGlyphOrder = f.Bind("Layers", "ShowGlyphOrder", true,
-                "Number the order objective's glyphs (mushrooms and bonfires on other maps) in the order to light them, with a ring on the next one. When the game decides each press by chance, only the ones already lit are numbered.");
+            ShowGlyphs = f.Bind("Layers", "ShowGlyphs", true,
+                "The swamp's glyphs (its ritual circles): every location, the next one to light up with a pulsing ring and a countdown, and a lit one filled in. Each glyph's kind (its symbol and colour, a green ring for a boon, red for harm) and its faint pre-glow show once someone in the party has had it on screen (always, with HideUndiscoveredObjectives off). Lit and next ones get a pointer on the rim when they're off the map.");
+            ShowOrderNumbers = f.Bind("Layers", "ShowOrderNumbers", true,
+                "Number the order objective's mushrooms or bonfires in the order to light them, with a ring on the next one. When the game decides each press by chance, only the ones already lit are numbered.");
 
             SaveDebugImages = f.Bind("Debug", "SaveDebugImages", false, "Save the level picture, the game-view colour sample and the finished minimap as PNGs in BepInEx/minimap-debug each run.");
         }
