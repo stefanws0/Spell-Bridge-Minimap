@@ -32,6 +32,18 @@ namespace SpellBrigadeMinimap
 
     internal enum FeatureKind { Portal }
 
+    /// <summary>A swamp ritual circle that's charging or working, and how long its effect has left.</summary>
+    internal struct RitualCircleDot
+    {
+        public NVec2 Pos;
+        public float Radius;
+        public MagicCircleType Type;
+        /// <summary>Its effect is on (false while it charges up).</summary>
+        public bool Working;
+        /// <summary>Seconds of effect left (NaN while charging or if not known).</summary>
+        public float TimeLeft;
+    }
+
     /// <summary>A fixed part of the level worth marking (a teleport portal).</summary>
     internal struct FeatureDot
     {
@@ -65,6 +77,10 @@ namespace SpellBrigadeMinimap
         public bool Shown;
         /// <summary>A white copy of the game's icon (with a dark edge), for objectives the minimap colours itself.</summary>
         public Sprite WhiteSprite;
+        /// <summary>An order objective's pillar (a glyph on the swamp map): its place in the order, from 1; 0 if not known.</summary>
+        public int OrderNumber;
+        /// <summary>The pillar to light next.</summary>
+        public bool NextInOrder;
 
         public bool ClampToEdge => Kind == PoiKind.Objective || Kind == PoiKind.Boss || Kind == PoiKind.Downed;
     }
@@ -92,6 +108,16 @@ namespace SpellBrigadeMinimap
         readonly List<Transform> tornadoTransforms = new List<Transform>();
         /// <summary>Every geyser and its state right now (updated every frame).</summary>
         public readonly List<GeyserDot> Geysers = new List<GeyserDot>();
+        /// <summary>The swamp's ritual circles that are charging or working right now (updated every frame).</summary>
+        public readonly List<RitualCircleDot> RitualCircles = new List<RitualCircleDot>();
+        /// <summary>Every ritual circle in the level, with when this game first saw its effect come on.</summary>
+        readonly Dictionary<IntPtr, TrackedCircle> ritualCircles = new Dictionary<IntPtr, TrackedCircle>();
+
+        sealed class TrackedCircle
+        {
+            public MagicCircle Circle;
+            public float WorkingSince = -1f;
+        }
         readonly Dictionary<IntPtr, TrackedGeyser> geysers = new Dictionary<IntPtr, TrackedGeyser>();
         int geyserLogs;
 
@@ -150,6 +176,8 @@ namespace SpellBrigadeMinimap
             notes.Reset();
             nextOrderLookup = 0f;
             orderLogged = false;
+            orderNumbersLogged = false;
+            circlesLogged = false;
             pillarOfTarget.Clear();
             ghostPosValid = false;
             typeInfo.Clear();
@@ -174,6 +202,9 @@ namespace SpellBrigadeMinimap
             AddElites(rm.frozenAncientsConfiguration);
             AddElites(rm.pyrestormPitConfiguration);
             AddElites(rm.astralPlanesConfiguration);
+            AddElites(rm.swampConfiguration);
+            ritualCircles.Clear();
+            RitualCircles.Clear();
         }
 
         public void Tick(float now, bool wantEnemies, bool wantPois, bool wantFeatures)
@@ -185,6 +216,7 @@ namespace SpellBrigadeMinimap
                 Features.Clear();
                 Tornadoes.Clear();
                 Geysers.Clear();
+                RitualCircles.Clear();
             }
             else
             {
@@ -195,6 +227,7 @@ namespace SpellBrigadeMinimap
                 }
                 TrackTornadoes();
                 TrackGeysers();
+                TrackRitualCircles();
             }
 
             if (!wantEnemies) Enemies.Clear();
@@ -227,13 +260,15 @@ namespace SpellBrigadeMinimap
                 {
                     var e = elites[i];
                     if (e == null) continue;
+                    // The normal pool, and (since the Sinking Murk update) the pool used after the first cycle in Endless.
                     var weighted = e.weightedEnemies;
-                    if (weighted == null) continue;
-                    for (int j = 0; j < weighted.Count; j++)
-                    {
-                        var w = weighted[j];
-                        if (w != null) eliteTypes.Add((int)w.Enemy);
-                    }
+                    if (weighted != null)
+                        for (int j = 0; j < weighted.Count; j++)
+                            if (weighted[j] != null) eliteTypes.Add((int)weighted[j].Enemy);
+                    var endless = e.weightedEnemiesAfterFirstCycle;
+                    if (endless != null)
+                        for (int j = 0; j < endless.Count; j++)
+                            if (endless[j] != null) eliteTypes.Add((int)endless[j].Enemy);
                 }
             }
             catch (Exception ex) { LogOnce.Error("reading elite enemy types", ex); }
@@ -468,6 +503,46 @@ namespace SpellBrigadeMinimap
                     }
             }
             catch (Exception e) { LogOnce.Error("reading the order objective's mushrooms", e); }
+
+            try { NumberPillars(); }
+            catch (Exception e) { LogOnce.Error("reading the order objective's order", e); }
+        }
+
+        readonly List<int> order = new List<int>();
+        bool orderNumbersLogged;
+
+        /// <summary>
+        /// Gives each order-objective pillar (the swamp's glyphs) its place in the order, and marks the next one to
+        /// light (see <see cref="OrderReader"/>).
+        /// </summary>
+        void NumberPillars()
+        {
+            if (orderObjective == null) return;
+            var list = orderObjective.interactableObjects;
+            if (list == null || list.Count == 0) return;
+            if (!OrderReader.TryRead(orderObjective, order, out int position, out bool wholeOrder)) return;
+            if (!orderNumbersLogged)
+            {
+                orderNumbersLogged = true;
+                Mod.Log.LogInfo($"Order objective: {(wholeOrder ? "fixed order" : "random order")}, {order.Count} of {list.Count} places known, {position} lit.");
+            }
+            foreach (var poi in Pois)
+            {
+                if (poi.Pillar == null) continue;
+                int index = IndexOf(list, poi.Pillar);
+                if (index < 0) continue;
+                int place = order.IndexOf(index);
+                if (place < 0) continue;
+                poi.OrderNumber = place + 1;
+                poi.NextInOrder = wholeOrder && place == position;
+            }
+        }
+
+        static int IndexOf(Il2CppSystem.Collections.Generic.List<OrderObjectiveInteractable> list, OrderObjectiveInteractable pillar)
+        {
+            for (int i = 0; i < list.Count; i++)
+                if (list[i] != null && list[i].Pointer == pillar.Pointer) return i;
+            return -1;
         }
 
         /// <summary>Looks up the running order objective (once a second); null if there is none or it despawned.</summary>
@@ -566,6 +641,22 @@ namespace SpellBrigadeMinimap
             }
             catch (Exception e) { LogOnce.Error("finding teleport portals", e); }
 
+            try
+            {
+                // The swamp's ritual circles: they stay put and switch on one after another.
+                var found = UnityEngine.Object.FindObjectsOfType<MagicCircle>();
+                var seen = new HashSet<IntPtr>();
+                for (int i = 0; i < found.Length; i++)
+                {
+                    var c = found[i];
+                    if (c == null) continue;
+                    seen.Add(c.Pointer);
+                    if (!ritualCircles.ContainsKey(c.Pointer)) ritualCircles[c.Pointer] = new TrackedCircle { Circle = c };
+                }
+                foreach (var key in ritualCircles.Keys.Where(k => !seen.Contains(k)).ToList()) ritualCircles.Remove(key);
+            }
+            catch (Exception e) { LogOnce.Error("finding ritual circles", e); }
+
             tornadoTransforms.Clear();
             try
             {
@@ -575,10 +666,10 @@ namespace SpellBrigadeMinimap
             }
             catch (Exception e) { LogOnce.Error("finding tornadoes", e); }
 
-            if (!featuresLogged && (traps > 0 || portals > 0 || tornadoTransforms.Count > 0))
+            if (!featuresLogged && (traps > 0 || portals > 0 || tornadoTransforms.Count > 0 || ritualCircles.Count > 0))
             {
                 featuresLogged = true;
-                Mod.Log.LogInfo($"Map features: {traps} geysers, {portals} portals ({open} open), {tornadoTransforms.Count} tornadoes.");
+                Mod.Log.LogInfo($"Map features: {traps} geysers, {portals} portals ({open} open), {tornadoTransforms.Count} tornadoes, {ritualCircles.Count} ritual circles.");
             }
         }
 
@@ -616,6 +707,55 @@ namespace SpellBrigadeMinimap
                 catch { } // destroyed between scans
             }
         }
+
+        /// <summary>
+        /// The ritual circles that are on: charging (enabled, effect not on yet) or working (<c>isApplyingEffect</c>).
+        /// The effect's time left is counted from when this game first saw it come on, for the configuration's
+        /// effect duration.
+        /// </summary>
+        void TrackRitualCircles()
+        {
+            RitualCircles.Clear();
+            float now = Time.time;
+            int charging = 0;
+            foreach (var t in ritualCircles.Values)
+            {
+                try
+                {
+                    var c = t.Circle;
+                    if (c == null || !c.isActiveAndEnabled || c.isDespawning)
+                    {
+                        if (t.Circle != null) t.WorkingSince = -1f;
+                        continue;
+                    }
+                    bool working = c.isApplyingEffect;
+                    if (!working) t.WorkingSince = -1f;
+                    else if (t.WorkingSince < 0f) t.WorkingSince = now;
+                    float left = float.NaN;
+                    var cfg = c.magicCircleConfiguration;
+                    if (working && cfg != null && cfg.MagicCircleEffectActiveDuration > 0f)
+                        left = cfg.MagicCircleEffectActiveDuration - (now - t.WorkingSince);
+                    if (!working) charging++;
+                    Vector3 p = c.transform.position;
+                    RitualCircles.Add(new RitualCircleDot
+                    {
+                        Pos = new NVec2(p.x, p.z), Radius = c.CalculateWorldRadius(), Type = c.magicCircleType,
+                        Working = working, TimeLeft = left,
+                    });
+                }
+                catch { } // destroyed between scans
+            }
+            // Circles that are only switched on for their turn read as charging. If every circle in the level reads
+            // that way, they're simply all enabled while waiting: show the working ones only.
+            if (charging > 1 && charging == ritualCircles.Count) RitualCircles.RemoveAll(d => !d.Working);
+            if (!circlesLogged && ritualCircles.Count > 0)
+            {
+                circlesLogged = true;
+                Mod.Log.LogInfo($"Ritual circles: {ritualCircles.Count} in the level, {charging} enabled and not working yet.");
+            }
+        }
+
+        bool circlesLogged;
 
         void TrackTornadoes()
         {

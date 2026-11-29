@@ -23,6 +23,8 @@ namespace SpellBrigadeMinimap
         public readonly ConfigEntry<bool> ShowEnemies, ShowObjectives, ShowPickups, ShowTeammates, ShowMoreEvents, ShowMapFeatures;
         public readonly ConfigEntry<bool> HideUndiscoveredObjectives, SaveDebugImages;
         public readonly ConfigEntry<EdgePointerMode> EdgePointers;
+        public readonly ConfigEntry<float> TimerWarningSeconds;
+        public readonly ConfigEntry<bool> ShowGlyphOrder;
 
         public MinimapConfig(ConfigFile f)
         {
@@ -74,6 +76,12 @@ namespace SpellBrigadeMinimap
 
             EdgePointers = f.Bind("Layers", "EdgePointers", EdgePointerMode.Objectives,
                 "Pointers on the minimap's rim for found things beyond its edge, like the game's own screen-edge pointers. GameOnly: only while the game points at them itself. Objectives: every found objective, zone, glyph, bonfire and hunt target (pieces such as mushrooms only while the game points at them). Everything: every found piece too.");
+
+            TimerWarningSeconds = f.Bind("Layers", "TimerWarningSeconds", 10f, new ConfigDescription(
+                "An objective's markers (and a swamp ritual circle) blink in a warning colour during the last this many seconds of its time limit, faster as it runs out. 0 turns it off.",
+                new AcceptableValueRange<float>(0f, 60f)));
+            ShowGlyphOrder = f.Bind("Layers", "ShowGlyphOrder", true,
+                "Number the order objective's glyphs (mushrooms and bonfires on other maps) in the order to light them, with a ring on the next one. When the game decides each press by chance, only the ones already lit are numbered.");
 
             SaveDebugImages = f.Bind("Debug", "SaveDebugImages", false, "Save the level picture, the game-view colour sample and the finished minimap as PNGs in BepInEx/minimap-debug each run.");
         }

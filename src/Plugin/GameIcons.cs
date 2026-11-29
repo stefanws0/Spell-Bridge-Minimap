@@ -25,7 +25,7 @@ namespace SpellBrigadeMinimap
         public const string Clean = "ui_ping_objective_clean";
         public const string Sacrifice = "ui_ping_objective_sacrifice";
 
-        const string Prefix = "ui_ping_objective_";
+        public const string Prefix = "ui_ping_objective_";
         const float SweepSeconds = 5f;
         const int MaxSweepsPerLevel = 4;
 

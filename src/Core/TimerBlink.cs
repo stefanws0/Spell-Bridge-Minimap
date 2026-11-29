@@ -23,10 +23,10 @@ namespace SpellBrigadeMinimap.Core
         }
 
         /// <summary>
-        /// True when the marker should show its warning colour right now (<paramref name="now"/> in seconds).
-        /// The phase counts down with the timer, so every player's minimap blinks in step for the same timer.
+        /// True when the marker should show its warning colour right now. The blink is worked out from the time
+        /// left alone, so every player's minimap blinks in step for the same timer.
         /// </summary>
-        public static bool ShowWarning(float now, float remaining, float warnSeconds)
+        public static bool ShowWarning(float remaining, float warnSeconds)
         {
             if (!IsWarning(remaining, warnSeconds)) return false;
             // Integrate the frequency over the time already spent in the warning, so speeding up doesn't jump.

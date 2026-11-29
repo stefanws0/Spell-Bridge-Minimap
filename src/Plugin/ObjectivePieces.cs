@@ -72,7 +72,16 @@ namespace SpellBrigadeMinimap
         HerdingObjectiveManager herd;
         PetrifiedEnemiesObjectiveManager petrified;
         CleanObjectiveManager clean;
+        // Only for their time limit (their markers come from the game's pointers).
+        OrderObjective order;
+        CaptureObjectiveManager capture;
+        SacrificeObjectiveManager sacrifice;
+        HuntTargetObjective hunt;
         float nextLookup;
+
+        /// <summary>Each running timed objective's time left (by its icon name, see <see cref="GameIcons"/>) and when it was read.</summary>
+        readonly Dictionary<string, float> timeLeft = new Dictionary<string, float>();
+        float timeReadAt;
 
         public void Reset()
         {
@@ -90,6 +99,11 @@ namespace SpellBrigadeMinimap
             herd = null;
             petrified = null;
             clean = null;
+            order = null;
+            capture = null;
+            sacrifice = null;
+            hunt = null;
+            timeLeft.Clear();
             nextLookup = 0f;
         }
 
@@ -109,6 +123,47 @@ namespace SpellBrigadeMinimap
             try { ScanPush(); } catch (Exception e) { LogOnce.Error("reading the push objective", e); }
             try { ScanHerd(); } catch (Exception e) { LogOnce.Error("reading the herding objective", e); }
             try { ScanPetrified(); } catch (Exception e) { LogOnce.Error("reading the petrified enemies objective", e); }
+            ReadTimers(now);
+        }
+
+        /// <summary>
+        /// Seconds left on the time limit of the objective whose icon is <paramref name="icon"/> (a zone's icon counts
+        /// for its objective), counted down since it was read; NaN if it has no running time limit.
+        /// </summary>
+        public float TimeLeft(string icon, float now)
+        {
+            if (icon == null) return float.NaN;
+            if (icon == GameIcons.PushZone) icon = GameIcons.Push;
+            else if (icon == GameIcons.HerdingZone) icon = GameIcons.Herding;
+            return timeLeft.TryGetValue(icon, out float left) ? left - (now - timeReadAt) : float.NaN;
+        }
+
+        /// <summary>The time limits of the running objectives (the countdown the game shows in its objective panel).</summary>
+        void ReadTimers(float now)
+        {
+            timeLeft.Clear();
+            timeReadAt = now;
+            // Each objective type has its own GetTimeLimitTimer(); a missing or finished one is skipped.
+            Read(GameIcons.Collect, collect != null && !collect.isDespawning ? collect.GetTimeLimitTimer() : null);
+            Read(GameIcons.Push, push != null && !push.isDespawning ? push.GetTimeLimitTimer() : null);
+            Read(GameIcons.Herding, herd != null && !herd.isDespawning ? herd.GetTimeLimitTimer() : null);
+            Read(GameIcons.Petrified, petrified != null && !petrified.isDespawning ? petrified.GetTimeLimitTimer() : null);
+            Read(GameIcons.Clean, clean != null && !clean.isDespawning ? clean.GetTimeLimitTimer() : null);
+            Read(GameIcons.Order, order != null && !order.isDespawning ? order.GetTimeLimitTimer() : null);
+            Read(GameIcons.Capture, capture != null && !capture.isDespawning ? capture.GetTimeLimitTimer() : null);
+            Read(GameIcons.Hunt, hunt != null && !hunt.isDespawning ? hunt.GetTimeLimitTimer() : null);
+            Read(GameIcons.Sacrifice, sacrifice != null ? sacrifice.GetTimeLimitTimer() : null);
+
+            void Read(string icon, CountDownTimer timer)
+            {
+                try
+                {
+                    if (timer == null || timer.timeLimitInSeconds <= 0f || timer.IsTimeLimitReached()) return;
+                    timeLeft[icon] = timer.GetTimeLeftInSeconds();
+                    Once("timer-" + icon, $"Objective {icon.Substring(GameIcons.Prefix.Length)} has a time limit of {timer.timeLimitInSeconds:0} s.");
+                }
+                catch (Exception e) { LogOnce.Error("reading an objective's time limit", e); }
+            }
         }
 
         /// <summary>
@@ -175,6 +230,10 @@ namespace SpellBrigadeMinimap
                 herd = Active(UObject.FindObjectOfType<HerdingObjectiveManager>());
                 petrified = Active(UObject.FindObjectOfType<PetrifiedEnemiesObjectiveManager>());
                 clean = Active(UObject.FindObjectOfType<CleanObjectiveManager>());
+                order = Active(UObject.FindObjectOfType<OrderObjective>());
+                capture = Active(UObject.FindObjectOfType<CaptureObjectiveManager>());
+                sacrifice = Active(UObject.FindObjectOfType<SacrificeObjectiveManager>());
+                hunt = Active(UObject.FindObjectOfType<HuntTargetObjective>());
             }
             catch (Exception e) { LogOnce.Error("finding the objectives", e); }
             try { GooColour = ReadGooColour(); }

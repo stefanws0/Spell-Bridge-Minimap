@@ -26,10 +26,10 @@ namespace SpellBrigadeMinimap.Tests
         public static void AlternatesBetweenColours()
         {
             int on = 0, flips = 0;
-            bool last = TimerBlink.ShowWarning(0f, 10f, 10f);
+            bool last = TimerBlink.ShowWarning(10f, 10f);
             for (float r = 10f; r > 0.01f; r -= 0.01f)
             {
-                bool w = TimerBlink.ShowWarning(0f, r, 10f);
+                bool w = TimerBlink.ShowWarning(r, 10f);
                 if (w) on++;
                 if (w != last) flips++;
                 last = w;
@@ -37,7 +37,7 @@ namespace SpellBrigadeMinimap.Tests
             Check.True(on > 300 && on < 700, $"about half the time in the warning colour: {on} of ~1000");
             // About (1.5 + 5) / 2 * 10 = 32.5 blinks, two flips each.
             Check.True(flips > 55 && flips < 75, $"blinks: {flips} flips");
-            Check.True(!TimerBlink.ShowWarning(0f, 20f, 10f), "normal colour before the warning");
+            Check.True(!TimerBlink.ShowWarning(20f, 10f), "normal colour before the warning");
         }
     }
 }
