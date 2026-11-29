@@ -86,7 +86,7 @@ namespace SpellBrigadeMinimap
         static readonly Rgba OrderNumberText = new Rgba(253, 248, 206), OrderNumberPill = new Rgba(24, 24, 26, 235);
         readonly Dictionary<int, Sprite> orderNumbers = new Dictionary<int, Sprite>();
         // Swamp ritual circles, by MagicCircleType: buffs in cool or green colours, harm in hot or dark ones.
-        const float GlyphIdleAlpha = 0.4f, GlyphFillAlpha = 0.18f, GlyphIconSize = 14f, GlyphPreGlowAlpha = 0.6f;
+        const float GlyphIdleAlpha = 0.4f, GlyphFillAlpha = 0.18f, GlyphIconSize = 18f, GlyphPreGlowAlpha = 0.6f;
         // A glyph whose kind nobody has seen yet: a neutral stone grey. Its badge's ring: green for a boon, red for harm.
         static readonly Color GlyphUnknown = new Color(0.78f, 0.8f, 0.74f, 1f);
         static readonly Color GlyphBoon = new Color(0.47f, 0.86f, 0.55f, 1f), GlyphHarm = new Color(0.96f, 0.3f, 0.28f, 1f);
@@ -259,9 +259,10 @@ namespace SpellBrigadeMinimap
             if (cfg.ShowGlyphs.Value)
                 foreach (var c in s.RitualCircles)
                 {
-                    // Each glyph at its real size: a faint grey ring while it waits, a pulsing one when it's next,
-                    // brighter as it lights up, filled while it works (blinking as its effect runs out). Once someone
-                    // has seen its pre-glow or the lit glyph, in its kind's colour.
+                    // A glyph only once someone in the party has had its pre-glow or the lit glyph on screen: at its
+                    // real size in its kind's colour, a faint ring and fill for the pre-glow, filled while it works
+                    // (blinking as its effect runs out).
+                    if (!GlyphRevealed(c, discovery)) continue;
                     Vector2 at = ToUnity(MapMath.WorldToPanel(view, c.Pos));
                     float d = Mathf.Max(6f, c.Radius * 2f * scale);
                     Color tint = GlyphTint(c, discovery);
@@ -827,6 +828,7 @@ namespace SpellBrigadeMinimap
             NVec2 p = MapMath.WorldToPanel(view, c.Pos);
             Color tint = GlyphTint(c, discovery);
             bool revealed = GlyphRevealed(c, discovery);
+            if (!revealed) return;
             float size = c.State == GlyphState.Idle ? GlyphIconSize * 0.8f : GlyphIconSize;
             Vector2 at;
             if (round ? MapMath.IsInsideCircle(p, view.HalfSize) : MapMath.IsInside(p, view.HalfSize)) at = ToUnity(p);
@@ -844,7 +846,11 @@ namespace SpellBrigadeMinimap
                 // only the pre-glow of what's coming.
                 float alpha = c.State == GlyphState.Working ? 1f : GlyphPreGlowAlpha;
                 icons.Place(badgeRing, WithAlpha(IsBoon(c.Type) ? GlyphBoon : GlyphHarm, alpha), at, size, 0f);
-                icons.Place(glyphKinds[kind], WithAlpha(tint, alpha), at, size * 0.72f, 0f);
+                // The game's own icon for the effect (a stat or element icon, in its own colours), else the
+                // minimap's symbol in the kind's colour.
+                var game = GlyphIcons.For(c.Type);
+                if (game != null) icons.Place(game, new Color(1f, 1f, 1f, alpha), at, Fit(game, size * 0.8f), 0f);
+                else icons.Place(glyphKinds[kind], WithAlpha(tint, alpha), at, size * 0.72f, 0f);
             }
             else
             {

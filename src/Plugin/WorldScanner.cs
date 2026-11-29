@@ -130,9 +130,6 @@ namespace SpellBrigadeMinimap
         public readonly List<RitualCircleDot> RitualCircles = new List<RitualCircleDot>();
         /// <summary>Every ritual circle in the level, with when this game first saw its effect come on.</summary>
         readonly Dictionary<IntPtr, TrackedCircle> ritualCircles = new Dictionary<IntPtr, TrackedCircle>();
-        MagicCircleController glyphController;
-        int nextGlyph = -1;
-        double nextGlyphAt = double.NaN;
 
         sealed class TrackedCircle
         {
@@ -206,6 +203,7 @@ namespace SpellBrigadeMinimap
             Objectives.Reset();
             GameIcons.Reset();
             GlyphColors.Reset();
+            GlyphIcons.Reset();
             notes.Reset();
             nextOrderLookup = 0f;
             orderLogged = false;
@@ -768,11 +766,15 @@ namespace SpellBrigadeMinimap
             {
                 // The swamp's glyphs (ritual circles): they stay put, and the controller lights them one after
                 // another, picking the next one at random. Its list has every one, lit or not.
-                glyphController = UnityEngine.Object.FindObjectOfType<MagicCircleController>();
-                var list = glyphController != null ? glyphController.magicCircles : null;
+                // The swamp has several controllers, each with its own glyphs.
                 var seen = new HashSet<IntPtr>();
-                if (list != null)
-                    for (int i = 0; i < list.Count; i++) Track(list[i], i);
+                var controllers = UnityEngine.Object.FindObjectsOfType<MagicCircleController>();
+                for (int k = 0; k < controllers.Length; k++)
+                {
+                    var list = controllers[k] != null ? controllers[k].magicCircles : null;
+                    if (list != null)
+                        for (int i = 0; i < list.Count; i++) Track(list[i], k * 100 + i);
+                }
                 // Also every glyph in the scene the controller's list doesn't hold (in case it holds templates).
                 var found = UnityEngine.Object.FindObjectsOfType<MagicCircle>();
                 for (int i = 0; i < found.Length; i++)
@@ -853,18 +855,6 @@ namespace SpellBrigadeMinimap
             RitualCircles.Clear();
             if (ritualCircles.Count == 0) return;
             float now = Time.time;
-            ReadNextGlyph();
-            float startsIn = float.NaN;
-            try
-            {
-                var nm = NetworkManager.Singleton;
-                if (nm != null && !double.IsNaN(nextGlyphAt))
-                {
-                    float s = (float)(nextGlyphAt - nm.ServerTime.Time);
-                    if (s > -1f && s < 600f) startsIn = Math.Max(0f, s);
-                }
-            }
-            catch (Exception e) { LogOnce.Error("reading the network clock for the next glyph", e); }
 
             int enabled = 0;
             foreach (var t in ritualCircles.Values)
@@ -882,38 +872,33 @@ namespace SpellBrigadeMinimap
                     var cfg = c.magicCircleConfiguration;
                     if (working && cfg != null && cfg.MagicCircleEffectActiveDuration > 0f)
                         left = cfg.MagicCircleEffectActiveDuration - (now - t.WorkingSince);
-                    var state = working ? GlyphState.Working
-                              : on ? GlyphState.Charging
-                              : t.Index >= 0 && t.Index == nextGlyph ? GlyphState.Next
-                              : GlyphState.Idle;
-                    Vector3 p = c.transform.position;
+                    var state = working ? GlyphState.Working : on ? GlyphState.Charging : GlyphState.Idle;
+                    Vector3 p = GlyphCenter(c);
                     RitualCircles.Add(new RitualCircleDot
                     {
                         Pos = new NVec2(p.x, p.z), Radius = c.CalculateWorldRadius(), Type = c.magicCircleType,
                         State = state, TimeLeft = left, Key = KeyOfPosition(p), World = p,
                         KindKey = KeyOfPosition(p) | (((ulong)((int)c.magicCircleType + 1) & 0x7F) << 56),
                         GameColor = on ? GlyphColors.Of(c) : null,
-                        StartsIn = state == GlyphState.Next ? startsIn : float.NaN,
+                        StartsIn = float.NaN,
                     });
                 }
                 catch { } // destroyed between scans
             }
             // If every glyph that isn't working reads as switched on, they're simply all enabled while they wait:
-            // none of them is charging, and the next one is the controller's pick.
+            // none of them is charging.
             if (enabled > 1 && enabled >= ritualCircles.Count - 1)
                 for (int i = 0; i < RitualCircles.Count; i++)
                 {
                     var d = RitualCircles[i];
                     if (d.State != GlyphState.Charging) continue;
-                    bool next = IsNextGlyph(d);
-                    d.State = next ? GlyphState.Next : GlyphState.Idle;
-                    d.StartsIn = next ? startsIn : float.NaN;
+                    d.State = GlyphState.Idle;
                     RitualCircles[i] = d;
                 }
             if (!circlesLogged)
             {
                 circlesLogged = true;
-                Mod.Log.LogInfo($"Glyphs: {ritualCircles.Count} in the level, {enabled} switched on and not working, next is #{nextGlyph} in {startsIn:0.#} s.");
+                Mod.Log.LogInfo($"Glyphs: {ritualCircles.Count} in the level, {enabled} switched on and not working.");
             }
             LogGlyphDetails(now);
         }
@@ -936,17 +921,17 @@ namespace SpellBrigadeMinimap
                 var nm = NetworkManager.Singleton;
                 if (nm != null) server = nm.ServerTime.Time;
                 var sb = new System.Text.StringBuilder();
-                sb.Append($"Glyph check {glyphLogs}: time {now:0.0}, server {server:0.0}, you at {Center.X:0},{Center.Y:0}, next #{nextGlyph} at {nextGlyphAt:0.0}.");
+                sb.Append($"Glyph check {glyphLogs}: time {now:0.0}, server {server:0.0}, you at {Center.X:0},{Center.Y:0}.");
                 foreach (var t in ritualCircles.Values)
                 {
                     var c = t.Circle;
                     if (c == null) continue;
-                    Vector3 p = c.transform.position;
-                    string visual = "";
+                    Vector3 p = c.transform.position, centre = GlyphCenter(c);
+                    string visual = $", centre {centre.x:0},{centre.z:0}";
                     try
                     {
                         var bv = c.baseVisual;
-                        if (bv != null) { Vector3 v = bv.transform.position; visual = $", visual at {v.x:0},{v.z:0} {(bv.gameObject.activeInHierarchy ? "shown" : "hidden")}"; }
+                        if (bv != null) { Vector3 v = bv.transform.position; visual += $", visual at {v.x:0},{v.z:0} {(bv.gameObject.activeInHierarchy ? "shown" : "hidden")}"; }
                     }
                     catch { }
                     sb.Append($"\n  #{t.Index} '{c.name}' {c.magicCircleType} at {p.x:0},{p.z:0} r {c.CalculateWorldRadius():0.#}{visual}; active {c.gameObject.activeInHierarchy}, enabled {c.enabled}, applying {c.isApplyingEffect}, despawning {c.isDespawning}, spawn {c.spawnTimestamp:0.0}, effect {c.startEffectTimestamp:0.0}, despawn {c.startDespawnTimestamp:0.0}, charge {c.chargeTime:0.0}");
@@ -957,34 +942,25 @@ namespace SpellBrigadeMinimap
             catch (Exception e) { LogOnce.Error("logging the glyphs", e); }
         }
 
-        /// <summary>The controller's next glyph and when it lights (on the network clock), or -1 / NaN.</summary>
-        void ReadNextGlyph()
+        /// <summary>
+        /// Where a glyph really is: the middle of its trigger collider (the area its effect covers), else its
+        /// visual, else its own transform.
+        /// </summary>
+        static Vector3 GlyphCenter(MagicCircle c)
         {
-            nextGlyph = -1;
-            nextGlyphAt = double.NaN;
             try
             {
-                if (glyphController == null) return;
-                nextGlyph = glyphController.nextMagicCircleIndex.Value;
-                nextGlyphAt = glyphController.nextMagicCircleSharedTime.Value;
+                var col = c.circleCollider;
+                if (col != null) return col.bounds.center;
             }
-            catch (Exception e) { LogOnce.Error("reading which glyph lights up next", e); }
-        }
-
-        bool IsNextGlyph(in RitualCircleDot d)
-        {
-            if (nextGlyph < 0) return false;
-            foreach (var t in ritualCircles.Values)
-                if (t.Index == nextGlyph && t.Circle != null)
-                {
-                    try
-                    {
-                        Vector3 p = t.Circle.transform.position;
-                        return KeyOfPosition(p) == d.Key;
-                    }
-                    catch { return false; }
-                }
-            return false;
+            catch { }
+            try
+            {
+                var bv = c.baseVisual;
+                if (bv != null) return bv.transform.position;
+            }
+            catch { }
+            return c.transform.position;
         }
 
         bool circlesLogged;
