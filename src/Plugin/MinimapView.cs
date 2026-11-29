@@ -402,9 +402,9 @@ namespace SpellBrigadeMinimap
                 catch { } // despawned
                 c = Warn(c, GameIcons.Order, o);
                 if (DrawIcon(p, PillarSize, view.HalfSize, c, poi.WhiteSprite != null ? poi.WhiteSprite : GameIcons.White(GameIcons.Order),
-                        poi.Shown || PinObjectives, out Vector2 at, out float size)
+                        poi.Shown || PinObjectives, out Vector2 iconAt, out float iconSize)
                     && cfg.ShowGlyphOrder.Value && poi.OrderNumber > 0)
-                    DrawOrderNumber(at, size, poi.OrderNumber, poi.NextInOrder);
+                    DrawOrderNumber(iconAt, iconSize, poi.OrderNumber, poi.NextInOrder);
                 return;
             }
             if (poi.Kind == PoiKind.Objective)

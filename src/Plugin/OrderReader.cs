@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using Il2CppInterop.Runtime.InteropTypes.Arrays;
 
 namespace SpellBrigadeMinimap
 {
@@ -30,35 +29,20 @@ namespace SpellBrigadeMinimap
             if (determiner == null) return false;
 
             var simon = determiner.TryCast<SimonSaysOrderDeterminer>();
+            var random = simon == null ? determiner.TryCast<RandomOrderDeterminer>() : null;
             wholeOrder = simon != null;
             position = Math.Max(0, determiner.GetSequencePosition());
-            object raw = determiner.GetDeterminedOrder();
-            Copy(raw, order);
+            // The determiners' own lists (GetDeterminedOrder() hands back an IReadOnlyList view of the same).
+            var list = simon != null ? simon.determinedOrder : random != null ? random.correctOrder : null;
+            if (list == null)
+            {
+                LogOnce.Warn("order-kind", "The order objective uses an order kind the minimap doesn't know; glyph numbers are off.");
+                return false;
+            }
+            for (int i = 0; i < list.Count; i++) order.Add(list[i]);
             if (!wholeOrder && order.Count > position) order.RemoveRange(position, order.Count - position);
             position = Math.Min(position, order.Count);
             return order.Count > 0;
-        }
-
-        /// <summary>Copies a list or array of ints from the game, whichever shape it comes back in.</summary>
-        static void Copy(object raw, List<int> into)
-        {
-            switch (raw)
-            {
-                case null:
-                    return;
-                case Il2CppSystem.Collections.Generic.List<int> list:
-                    for (int i = 0; i < list.Count; i++) into.Add(list[i]);
-                    return;
-                case Il2CppStructArray<int> array:
-                    for (int i = 0; i < array.Length; i++) into.Add(array[i]);
-                    return;
-                case IEnumerable<int> managed:
-                    into.AddRange(managed);
-                    return;
-                default:
-                    LogOnce.Warn("order-shape", $"The order objective's order came back as {raw.GetType().FullName}; glyph numbers are off.");
-                    return;
-            }
         }
     }
 }
