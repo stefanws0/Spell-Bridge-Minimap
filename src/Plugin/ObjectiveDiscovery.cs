@@ -22,6 +22,7 @@ namespace SpellBrigadeMinimap
         const ulong ServerClientId = 0;
         const float ScreenMargin = 0.04f;    // fraction of the screen kept clear at each edge
         const float RebroadcastSeconds = 10f;
+        const int GlyphKinds = 7;            // MagicCircleType's values
 
         static CustomMessagingManager.HandleNamedMessageDelegate handler; // kept alive for IL2CPP
         static ObjectiveDiscovery current;
@@ -85,11 +86,23 @@ namespace SpellBrigadeMinimap
                 Share(nm, zone.Key.ToString("x"));
             }
 
-            // A swamp glyph's kind: found once its faint pre-glow or the lit glyph has been on someone's screen
-            // (each kind at each location on its own, since a location shows a new kind each time).
+            // A swamp glyph's kind: found once its faint pre-glow or the lit glyph has been on someone's screen, for
+            // this lighting only. Once a spot is back to waiting, what it showed is forgotten (on every player's game,
+            // each seeing the spot go quiet), so the next lighting there has to be seen again. Forgetting every tick
+            // while it waits also drops a kind the host's repeat of the list brought back just after.
             foreach (var g in glyphs)
             {
-                if (g.State == GlyphState.Idle || known.Contains(g.KindKey) || cam == null || !OnScreen(cam, g.World)) continue;
+                if (g.State == GlyphState.Idle)
+                    for (int t = 0; t < GlyphKinds; t++)
+                        known.Remove(WorldScanner.KindKeyOf(g.Key, (MagicCircleType)t));
+                if (cam == null || !OnScreen(cam, g.World)) continue;
+                // Its spot (shown as an empty glyph from then on), seen in any state.
+                if (!known.Contains(g.Key))
+                {
+                    known.Add(g.Key);
+                    Share(nm, g.Key.ToString("x"));
+                }
+                if (g.State == GlyphState.Idle || known.Contains(g.KindKey)) continue;
                 known.Add(g.KindKey);
                 if (foundLogs++ < MaxFoundLogs) Mod.Log.LogInfo($"Glyph {g.Type} ({g.State}) found: on screen.");
                 Share(nm, g.KindKey.ToString("x"));

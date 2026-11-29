@@ -16,6 +16,7 @@ namespace SpellBrigadeMinimap.Core
         public bool Contains(ulong key) => keys.Contains(key);
         /// <summary>Returns true if the key wasn't known yet.</summary>
         public bool Add(ulong key) => keys.Add(key);
+        public bool Remove(ulong key) => keys.Remove(key);
         public void Clear() => keys.Clear();
 
         public string Serialize() => string.Join(",", keys.OrderBy(k => k).Select(k => k.ToString("x", CultureInfo.InvariantCulture)));

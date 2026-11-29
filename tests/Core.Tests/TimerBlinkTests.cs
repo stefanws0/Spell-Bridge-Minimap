@@ -4,6 +4,18 @@ namespace SpellBrigadeMinimap.Tests
 {
     public static class TimerBlinkTests
     {
+        public static void GlyphStonesGoOneByOne()
+        {
+            Check.Equal(12, TimerBlink.StonesLeft(30f, 30f, 12), "all stones when it lights");
+            Check.Equal(12, TimerBlink.StonesLeft(28f, 30f, 12), "first stone stands for 1/12 of the time");
+            Check.Equal(11, TimerBlink.StonesLeft(27.4f, 30f, 12), "then it goes");
+            Check.Equal(6, TimerBlink.StonesLeft(15f, 30f, 12), "half way");
+            Check.Equal(1, TimerBlink.StonesLeft(0.5f, 30f, 12), "last stone until the end");
+            Check.Equal(1, TimerBlink.StonesLeft(-1f, 30f, 12), "never none while lit");
+            Check.Equal(12, TimerBlink.StonesLeft(float.NaN, 30f, 12), "unknown time: all stones");
+            Check.Equal(12, TimerBlink.StonesLeft(5f, 0f, 12), "unknown duration: all stones");
+        }
+
         public static void WarnsOnlyInTheLastSeconds()
         {
             Check.True(!TimerBlink.IsWarning(20f, 10f), "plenty of time left");

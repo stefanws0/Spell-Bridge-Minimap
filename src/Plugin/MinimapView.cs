@@ -18,7 +18,7 @@ namespace SpellBrigadeMinimap
         const float PinnedEnemySize = 18f;
         const float BossSize = 26f;
         static readonly Rgba EnemyOutline = new Rgba(20, 20, 22, 235);
-        static readonly Rgba TrailColor = new Rgba(214, 120, 255, 150);   // the jellyfish trail's violet glow
+        static readonly Rgba TrailColor = new Rgba(190, 28, 36, 175);    // the jellyfish trail: a deep red, darker than the swarm dots
         const float TrailRadius = 1.6f;
         const float SquareBorder = 2f;
         static readonly Color FrameColor = new Color(0.85f, 0.88f, 0.95f, 0.9f);
@@ -49,6 +49,11 @@ namespace SpellBrigadeMinimap
         readonly List<(float x, float y, int rank)> dotSpots = new List<(float, float, int)>();
         readonly Texture2D dotTexture;
         readonly Sprite pointer;
+        /// <summary>
+        /// The glyph ring with 1..12 stones (index = stones): a lit glyph's ring runs down with its effect (stones
+        /// gone clockwise from the top), a charging one's fills up (stones come clockwise from the top).
+        /// </summary>
+        readonly Sprite[] glyphStones, glyphGlows, glyphFillStones, glyphFillGlows;
         readonly Sprite[] glyphKinds;   // indexed by GlyphShape (the game's MagicCircleType order)
         readonly Sprite disc, ring, arrow, diamond, roundShape, badgeRing, burst, burstErupting, burstSpent, portal, tornado, boss, ghost;
         readonly Sprite[] pieceSprites;
@@ -86,7 +91,7 @@ namespace SpellBrigadeMinimap
         static readonly Rgba OrderNumberText = new Rgba(253, 248, 206), OrderNumberPill = new Rgba(24, 24, 26, 235);
         readonly Dictionary<int, Sprite> orderNumbers = new Dictionary<int, Sprite>();
         // Swamp ritual circles, by MagicCircleType: buffs in cool or green colours, harm in hot or dark ones.
-        const float GlyphIdleAlpha = 0.4f, GlyphFillAlpha = 0.18f, GlyphIconSize = 18f, GlyphPreGlowAlpha = 0.6f;
+        const float GlyphIdleAlpha = 0.4f, GlyphFillAlpha = 0.18f, GlyphIconSize = 20f, GlyphAreaMinShare = 1.8f, GlyphPreGlowAlpha = 0.6f;
         // A glyph whose kind nobody has seen yet: a neutral stone grey. Its badge's ring: green for a boon, red for harm.
         static readonly Color GlyphUnknown = new Color(0.78f, 0.8f, 0.74f, 1f);
         static readonly Color GlyphBoon = new Color(0.47f, 0.86f, 0.55f, 1f), GlyphHarm = new Color(0.96f, 0.3f, 0.28f, 1f);
@@ -123,6 +128,17 @@ namespace SpellBrigadeMinimap
             ring = SpriteFactory.ToSprite(ShapeSprites.Ring(128, 0.03f));
             arrow = SpriteFactory.ToSprite(ShapeSprites.Arrow(32));
             pointer = SpriteFactory.ToSprite(ShapeSprites.Pointer(64));
+            glyphStones = new Sprite[ShapeSprites.GlyphBlocks + 1];
+            glyphGlows = new Sprite[ShapeSprites.GlyphBlocks + 1];
+            glyphFillStones = new Sprite[ShapeSprites.GlyphBlocks + 1];
+            glyphFillGlows = new Sprite[ShapeSprites.GlyphBlocks + 1];
+            for (int n = 1; n <= ShapeSprites.GlyphBlocks; n++)
+            {
+                glyphStones[n] = SpriteFactory.ToSprite(ShapeSprites.GlyphStone(64, n));
+                glyphGlows[n] = SpriteFactory.ToSprite(ShapeSprites.GlyphGlow(64, n));
+                glyphFillStones[n] = n == ShapeSprites.GlyphBlocks ? glyphStones[n] : SpriteFactory.ToSprite(ShapeSprites.GlyphStone(64, n, filling: true));
+                glyphFillGlows[n] = n == ShapeSprites.GlyphBlocks ? glyphGlows[n] : SpriteFactory.ToSprite(ShapeSprites.GlyphGlow(64, n, filling: true));
+            }
             var shapes = (GlyphShape[])System.Enum.GetValues(typeof(GlyphShape));
             glyphKinds = new Sprite[shapes.Length];
             for (int i = 0; i < shapes.Length; i++) glyphKinds[i] = SpriteFactory.ToSprite(ShapeSprites.GlyphKind(48, shapes[i]));
@@ -264,7 +280,9 @@ namespace SpellBrigadeMinimap
                     // (blinking as its effect runs out).
                     if (!GlyphRevealed(c, discovery)) continue;
                     Vector2 at = ToUnity(MapMath.WorldToPanel(view, c.Pos));
-                    float d = Mathf.Max(6f, c.Radius * 2f * scale);
+                    float d = c.Radius * 2f * scale;
+                    // Zoomed out, the area is about the icon's size: its ring would sit right on the icon's rings.
+                    if (d < GlyphIconSize * GlyphAreaMinShare) continue;
                     Color tint = GlyphTint(c, discovery);
                     float ringAlpha = c.State == GlyphState.Idle ? GlyphIdleAlpha
                                     : c.State == GlyphState.Next ? 0.55f + 0.35f * Mathf.Sin(now * 5f)
@@ -800,7 +818,7 @@ namespace SpellBrigadeMinimap
 
         /// <summary>
         /// True once this glyph's kind may be shown: someone in the party has had its pre-glow or the lit glyph on
-        /// screen (or HideUndiscoveredObjectives is off). A waiting glyph shows no kind.
+        /// screen during this lighting (or HideUndiscoveredObjectives is off). A waiting glyph shows no kind.
         /// </summary>
         bool GlyphRevealed(in RitualCircleDot c, ObjectiveDiscovery discovery)
             => c.State != GlyphState.Idle && (!cfg.HideUndiscoveredObjectives.Value || discovery.IsKnown(c.KindKey));
@@ -819,49 +837,50 @@ namespace SpellBrigadeMinimap
             => t == MagicCircleType.MoveSpeedBuff || t == MagicCircleType.FireRateBuff || t == MagicCircleType.Heal;
 
         /// <summary>
-        /// A glyph's marker in its middle: a dark badge with a ring and a diamond in its kind's colour. The next one
-        /// also gets a breathing cream ring and its countdown in seconds; lit and next ones off the map are pinned
-        /// to the rim with a pointer.
+        /// A glyph's marker, drawn like the game's glyph: a ring of stone blocks around a slab. An empty one is shown
+        /// once someone in the party has had its spot on screen; a lit one (or its pre-glow) once someone has seen
+        /// it lit, with its blocks glowing in its colour, the game's icon for what it does in the middle and a green
+        /// ring for a boon or red for harm. Lit ones off the map are pinned to the rim with a pointer.
         /// </summary>
         void DrawGlyphIcon(in RitualCircleDot c, in MapView view, ObjectiveDiscovery discovery)
         {
             NVec2 p = MapMath.WorldToPanel(view, c.Pos);
-            Color tint = GlyphTint(c, discovery);
             bool revealed = GlyphRevealed(c, discovery);
-            if (!revealed) return;
-            float size = c.State == GlyphState.Idle ? GlyphIconSize * 0.8f : GlyphIconSize;
+            bool placeKnown = revealed || !cfg.HideUndiscoveredObjectives.Value || discovery.IsKnown(c.Key);
+            if (!placeKnown) return;
+            Color tint = GlyphTint(c, discovery);
+            float size = GlyphIconSize;
             Vector2 at;
             if (round ? MapMath.IsInsideCircle(p, view.HalfSize) : MapMath.IsInside(p, view.HalfSize)) at = ToUnity(p);
-            else if (c.State != GlyphState.Idle && PinObjectives)
+            else if (revealed && PinObjectives)
             {
                 PlacePointer(p, size, view.HalfSize, WithAlpha(tint, 1f), out at);
-                size *= PointerIconShare;
+                size *= PointerIconShare * 1.25f;
             }
             else return;
-            icons.Place(disc, BadgeColor, at, size, 0f);
+
             int kind = (int)c.Type;
-            if (revealed && kind >= 0 && kind < glyphKinds.Length)
-            {
-                // Its kind: the kind's symbol in its colour, a green ring for a boon, red for harm. Faded while it's
-                // only the pre-glow of what's coming.
-                float alpha = c.State == GlyphState.Working ? 1f : GlyphPreGlowAlpha;
-                icons.Place(badgeRing, WithAlpha(IsBoon(c.Type) ? GlyphBoon : GlyphHarm, alpha), at, size, 0f);
-                // The game's own icon for the effect (a stat or element icon, in its own colours), else the
-                // minimap's symbol in the kind's colour.
-                var game = GlyphIcons.For(c.Type);
-                if (game != null) icons.Place(game, new Color(1f, 1f, 1f, alpha), at, Fit(game, size * 0.8f), 0f);
-                else icons.Place(glyphKinds[kind], WithAlpha(tint, alpha), at, size * 0.72f, 0f);
-            }
-            else
-            {
-                Color icon = c.State == GlyphState.Idle ? WithAlpha(tint, 0.7f) : WithAlpha(tint, 1f);
-                icons.Place(badgeRing, icon, at, size, 0f);
-                icons.Place(diamond, icon, at, size * 0.5f, 0f);
-            }
-            if (c.State != GlyphState.Next) return;
-            float pulse = 1f + 0.08f * Mathf.Sin(now * 6f);
-            icons.Place(ring, Cream, at, size * NextRingSize * pulse, 0f);
-            if (!float.IsNaN(c.StartsIn)) DrawNumberPill(at, size, Mathf.CeilToInt(c.StartsIn));
+            bool lit = revealed && kind >= 0 && kind < glyphKinds.Length;
+            // A charging glyph's stones come one by one, clockwise from the top, as it charges up; a working one's go
+            // the same way as its effect runs out. An empty one (or one nobody has seen this time) keeps them all.
+            int stones = ShapeSprites.GlyphBlocks;
+            bool filling = lit && c.State == GlyphState.Charging;
+            if (filling)
+                stones = TimerBlink.StonesLeft(c.Duration - c.TimeLeft, c.Duration, ShapeSprites.GlyphBlocks);
+            else if (lit && c.State == GlyphState.Working)
+                stones = TimerBlink.StonesLeft(c.TimeLeft, c.Duration, ShapeSprites.GlyphBlocks);
+            icons.Place((filling ? glyphFillStones : glyphStones)[stones], Color.white, at, size, 0f);
+            if (!lit) return;   // an empty glyph (or one nobody saw lit)
+            // Faded while it's only the pre-glow of what's coming.
+            float alpha = c.State == GlyphState.Working ? 1f : GlyphPreGlowAlpha;
+            icons.Place((filling ? glyphFillGlows : glyphGlows)[stones], WithAlpha(tint, alpha), at, size, 0f);
+            icons.Place(ring, WithAlpha(IsBoon(c.Type) ? GlyphBoon : GlyphHarm, alpha), at, size * 1.12f, 0f);
+            float inner = size * ShapeSprites.GlyphInner;
+            // The game's own icon for the effect (a stat or element icon, in its own colours), else the minimap's
+            // symbol in the kind's colour.
+            var game = GlyphIcons.For(c.Type);
+            if (game != null) icons.Place(game, new Color(1f, 1f, 1f, alpha), at, Fit(game, inner * 1.15f), 0f);
+            else icons.Place(glyphKinds[kind], WithAlpha(tint, alpha), at, inner * 0.85f, 0f);
         }
 
         static Color CircleColor(MagicCircleType type)

@@ -67,6 +67,38 @@ namespace SpellBrigadeMinimap.Tests
             Check.Equal((byte)0, img.GetPixel(8, 8).A, "clear between the arms");
         }
 
+        public static void EmptyGlyphIsARingOfStonesAroundASlab()
+        {
+            var img = ShapeSprites.GlyphStone(96);
+            Rgba slab = img.GetPixel(60, 40);
+            Check.True(slab.A > 200 && slab.G > slab.R && slab.G > slab.B, $"mossy slab inside: {slab}");
+            Rgba block = img.GetPixel(55, 88);
+            Check.True(block.A == 255 && block.G > 80, $"stone block in the ring: {block}");
+            Check.Equal((byte)0, img.GetPixel(1, 1).A, "clear corner");
+            var glow = ShapeSprites.GlyphGlow(96);
+            Check.Equal((byte)0, glow.GetPixel(48, 48).A, "the glow is only the blocks");
+            Check.True(glow.GetPixel(55, 88).A > 200, "glowing block");
+        }
+
+        public static void GlyphStonesGoClockwiseFromTheTop()
+        {
+            // (55, 88) is the block just right of 12 o'clock, the first to go; (40, 88) the one just left, the last.
+            var eleven = ShapeSprites.GlyphStone(96, 11);
+            Check.Equal((byte)0, eleven.GetPixel(55, 88).A, "first block gone");
+            Check.True(eleven.GetPixel(40, 88).A == 255, "last block still there");
+            Check.True(eleven.GetPixel(60, 40).A > 200, "slab stays");
+            var one = ShapeSprites.GlyphGlow(96, 1);
+            Check.True(one.GetPixel(40, 88).A > 200, "only the last block glows");
+            Check.Equal((byte)0, one.GetPixel(88, 48).A, "3 o'clock block gone");
+            Check.Equal((byte)0, one.GetPixel(8, 48).A, "9 o'clock block gone");
+            var filling = ShapeSprites.GlyphStone(96, 1, filling: true);
+            Check.True(filling.GetPixel(55, 88).A == 255, "filling: the first block comes first");
+            Check.Equal((byte)0, filling.GetPixel(40, 88).A, "filling: the last block comes last");
+            var quarter = ShapeSprites.GlyphGlow(96, 3, filling: true);
+            Check.True(quarter.GetPixel(88, 52).A > 200, "filling: a quarter reaches 3 o'clock");
+            Check.Equal((byte)0, quarter.GetPixel(8, 48).A, "filling: not 9 o'clock yet");
+        }
+
         public static void BezelLooksLikeTheGameHudRings()
         {
             var img = ShapeSprites.Bezel(200);
