@@ -5,6 +5,8 @@ namespace SpellBrigadeMinimap
     internal enum ScreenCorner { TopLeft, TopRight, BottomLeft, BottomRight }
     internal enum MapShape { Round, Square }
     internal enum MapStyle { Pixelated, Flat }
+    /// <summary>Which off-map objectives get a pointer on the minimap's rim.</summary>
+    internal enum EdgePointerMode { GameOnly, Objectives, Everything }
 
     internal sealed class MinimapConfig
     {
@@ -20,6 +22,9 @@ namespace SpellBrigadeMinimap
         public readonly ConfigEntry<bool> RotateWithCamera, AvoidGameHud;
         public readonly ConfigEntry<bool> ShowEnemies, ShowObjectives, ShowPickups, ShowTeammates, ShowMoreEvents, ShowMapFeatures;
         public readonly ConfigEntry<bool> HideUndiscoveredObjectives, SaveDebugImages;
+        public readonly ConfigEntry<EdgePointerMode> EdgePointers;
+        public readonly ConfigEntry<float> TimerWarningSeconds;
+        public readonly ConfigEntry<bool> ShowGlyphs, ShowOrderNumbers;
 
         public MinimapConfig(ConfigFile f)
         {
@@ -68,6 +73,17 @@ namespace SpellBrigadeMinimap
             ShowMoreEvents = f.Bind("Layers", "ShowMoreEvents", true, "MoreEvents targets and zones (only when MoreEvents is installed).");
             ShowMapFeatures = f.Bind("Layers", "ShowMapFeatures", true, "Geysers on the ice map (yellow bursts), tornadoes on the fire map (following them as they move) and teleport portals (bright when open).");
             HideUndiscoveredObjectives = f.Bind("Layers", "HideUndiscoveredObjectives", true, "Only show an objective, each of its pieces (every mushroom, object to push, llama, statue and hunt target on its own), its zone or pen, and each pickup (artifacts, magnets, potions), once someone in the party has had it on screen, or once the game points at it from the edge of the screen. Discoveries are shared with other players who run this mod, through the host.");
+
+            EdgePointers = f.Bind("Layers", "EdgePointers", EdgePointerMode.Objectives,
+                "Pointers on the minimap's rim for found things beyond its edge, like the game's own screen-edge pointers. GameOnly: only while the game points at them itself. Objectives: every found objective, zone, glyph, bonfire and hunt target (pieces such as mushrooms only while the game points at them). Everything: every found piece too.");
+
+            TimerWarningSeconds = f.Bind("Layers", "TimerWarningSeconds", 10f, new ConfigDescription(
+                "An objective's markers (and a swamp ritual circle) blink in a warning colour during the last this many seconds of its time limit, faster as it runs out. 0 turns it off.",
+                new AcceptableValueRange<float>(0f, 60f)));
+            ShowGlyphs = f.Bind("Layers", "ShowGlyphs", true,
+                "The swamp's glyphs (its ritual circles), once someone in the party has had the glyph or its faint pre-glow on screen (any glyph that's on, with HideUndiscoveredObjectives off): at its real size in its colour, with the game's icon for what it does on a badge, a green ring for a boon and red for harm. Lit ones get a pointer on the rim when they're off the map.");
+            ShowOrderNumbers = f.Bind("Layers", "ShowOrderNumbers", true,
+                "Number the order objective's mushrooms or bonfires in the order to light them, with a ring on the next one. When the game decides each press by chance, only the ones already lit are numbered.");
 
             SaveDebugImages = f.Bind("Debug", "SaveDebugImages", false, "Save the level picture, the game-view colour sample and the finished minimap as PNGs in BepInEx/minimap-debug each run.");
         }

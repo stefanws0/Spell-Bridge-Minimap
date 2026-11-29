@@ -27,6 +27,46 @@ namespace SpellBrigadeMinimap.Tests
             Check.Equal((byte)0, img.GetPixel(16, 2).A, "notch at the bottom");
         }
 
+        public static void PointerIsADarkBubbleWithATipAtTheTop()
+        {
+            var img = ShapeSprites.Pointer(64);
+            Rgba middle = img.GetPixel(32, (int)(64 * ShapeSprites.PointerDiscV));
+            Check.True(middle.A > 200 && middle.R < 40, $"dark fill where the icon goes: {middle}");
+            Check.Equal(new Rgba(255, 255, 255, 255), img.GetPixel(32, 4), "white rim at the bottom");
+            Check.True(img.GetPixel(32, 60).A > 0, "tip near the top");
+            Check.Equal((byte)0, img.GetPixel(14, 58).A, "clear beside the tip");
+            Check.Equal((byte)0, img.GetPixel(1, 1).A, "clear corner");
+        }
+
+        public static void EveryGlyphKindHasItsOwnSymbol()
+        {
+            var seen = new System.Collections.Generic.List<string>();
+            foreach (GlyphShape shape in System.Enum.GetValues(typeof(GlyphShape)))
+            {
+                var img = ShapeSprites.GlyphKind(48, shape);
+                int opaque = 0;
+                var bits = new System.Text.StringBuilder();
+                for (int y = 0; y < 48; y += 3)
+                    for (int x = 0; x < 48; x += 3)
+                    {
+                        bool on = img.GetPixel(x, y).A > 128;
+                        if (on) opaque++;
+                        bits.Append(on ? '1' : '0');
+                    }
+                Check.True(opaque > 20 && opaque < 230, $"{shape}: drawn but not a full square ({opaque} of 256 samples)");
+                Check.Equal((byte)0, img.GetPixel(0, 0).A, $"{shape}: clear corner");
+                Check.True(!seen.Contains(bits.ToString()), $"{shape}: looks like another kind");
+                seen.Add(bits.ToString());
+            }
+        }
+
+        public static void HealGlyphIsAWhitePlus()
+        {
+            var img = ShapeSprites.GlyphKind(48, GlyphShape.Heal);
+            Check.Equal(new Rgba(255, 255, 255, 255), img.GetPixel(24, 24), "white middle");
+            Check.Equal((byte)0, img.GetPixel(8, 8).A, "clear between the arms");
+        }
+
         public static void BezelLooksLikeTheGameHudRings()
         {
             var img = ShapeSprites.Bezel(200);

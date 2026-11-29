@@ -32,6 +32,38 @@ namespace SpellBrigadeMinimap.Core
             return inner ? Rgba.White : Border;
         });
 
+        // The pointer bubble: a disc whose centre sits below the sprite's middle, drawn out to a tip at the top.
+        public const float PointerDiscV = 0.4f, PointerDiscRadius = 0.36f, PointerTipV = 0.98f;
+        static readonly Rgba PointerFill = new Rgba(24, 24, 26, 235);
+
+        /// <summary>
+        /// An off-map pointer like the game's screen-edge pointers: a dark bubble with a white rim that narrows to a
+        /// tip at the top (+Y). Turn it so the tip faces the target; the icon goes on the disc's centre
+        /// (<see cref="PointerDiscV"/>). The rim is white so tinting colours it; the fill stays dark.
+        /// </summary>
+        public static PixelBuffer Pointer(int size) => Render(size, (u, v) =>
+        {
+            if (!InPointer(u, v, 0f)) return Rgba.Clear;
+            return InPointer(u, v, 0.075f) ? PointerFill : Rgba.White;
+        });
+
+        /// <summary>Inside the pointer bubble shrunk by <paramref name="inset"/> (a fraction of the size).</summary>
+        static bool InPointer(float u, float v, float inset)
+        {
+            float r = PointerDiscRadius - inset;
+            float dx = u - 0.5f, dy = v - PointerDiscV;
+            if (dx * dx + dy * dy <= r * r) return true;
+            // The tip: the two tangents from the tip point to the disc, pulled in by the inset.
+            float tip = PointerTipV - inset * 1.6f;
+            float d = tip - PointerDiscV;
+            if (d <= r || v > tip) return false;
+            // Straight sides from the tip to where they touch the disc; below that point the disc is the outline.
+            float sinA = r / d, cosA = (float)Math.Sqrt(1f - sinA * sinA);
+            if (v < PointerDiscV + r * sinA) return false;
+            float half = (tip - v) * sinA / cosA;
+            return Math.Abs(dx) <= half;
+        }
+
         /// <summary>A diamond (square rotated 45°) with a dark border.</summary>
         public static PixelBuffer Diamond(int size, float border) => Render(size, (u, v) =>
         {
@@ -239,6 +271,77 @@ namespace SpellBrigadeMinimap.Core
                 && inside(u + d, v + d) && inside(u - d, v - d) && inside(u + d, v - d) && inside(u - d, v + d);
             return inner ? fill(u, v) : Border;
         });
+
+        /// <summary>
+        /// A white symbol for each kind of swamp glyph (tinted by the minimap), with a dark border: double chevron up
+        /// (move speed), four-point spark (fire rate), plus (heal), drop (acid), snowflake (ice), spiked cross
+        /// (damage), crescent (dark).
+        /// </summary>
+        public static PixelBuffer GlyphKind(int size, GlyphShape shape) => Outlined(size, (u, v) => InGlyph(shape, u, v), (u, v) => Rgba.White, 0.06f);
+
+        static bool InGlyph(GlyphShape shape, float u, float v)
+        {
+            float dx = u - 0.5f, dy = v - 0.5f;
+            switch (shape)
+            {
+                case GlyphShape.Speed:
+                    return InChevron(u, v, 0.56f) || InChevron(u, v, 0.2f);
+                case GlyphShape.FireRate:
+                {
+                    // Four points: |x|^0.5 + |y|^0.5 <= r^0.5 (an astroid-like star).
+                    double a = Math.Sqrt(Math.Abs(dx)) + Math.Sqrt(Math.Abs(dy));
+                    return a <= Math.Sqrt(0.44);
+                }
+                case GlyphShape.Heal:
+                    return (Math.Abs(dx) <= 0.13f && Math.Abs(dy) <= 0.4f) || (Math.Abs(dy) <= 0.13f && Math.Abs(dx) <= 0.4f);
+                case GlyphShape.Acid:
+                {
+                    // A drop: a disc at the bottom, drawn up to a point.
+                    float cy = 0.38f, r = 0.28f;
+                    float ddy = v - cy;
+                    if (dx * dx + ddy * ddy <= r * r) return true;
+                    if (v < cy || v > 0.94f) return false;
+                    return Math.Abs(dx) <= r * (0.94f - v) / (0.94f - cy);
+                }
+                case GlyphShape.Ice:
+                {
+                    // Three bars through the middle, 60° apart.
+                    for (int k = 0; k < 3; k++)
+                    {
+                        double ang = k * Math.PI / 3 + Math.PI / 2;
+                        double along = dx * Math.Cos(ang) + dy * Math.Sin(ang);
+                        double across = -dx * Math.Sin(ang) + dy * Math.Cos(ang);
+                        if (Math.Abs(along) <= 0.43 && Math.Abs(across) <= 0.065) return true;
+                    }
+                    return dx * dx + dy * dy <= 0.12f * 0.12f;
+                }
+                case GlyphShape.Damage:
+                {
+                    // An X of two bars, with a small diamond in the middle.
+                    double a1 = Math.Abs(dx - dy) / Math.Sqrt(2), a2 = Math.Abs(dx + dy) / Math.Sqrt(2);
+                    bool inSquare = Math.Abs(dx) <= 0.4f && Math.Abs(dy) <= 0.4f;
+                    return inSquare && (a1 <= 0.09 || a2 <= 0.09) || Math.Abs(dx) + Math.Abs(dy) <= 0.18f;
+                }
+                default: // Dark: a crescent
+                {
+                    float r = 0.4f;
+                    if (dx * dx + dy * dy > r * r) return false;
+                    float ox = dx - 0.17f, oy = dy - 0.1f;
+                    return ox * ox + oy * oy > 0.33f * 0.33f;
+                }
+            }
+        }
+
+        /// <summary>An upward chevron with its lower edge at <paramref name="bottom"/>.</summary>
+        static bool InChevron(float u, float v, float bottom)
+        {
+            float h = 0.22f, w = 0.4f, t = 0.13f;
+            float dx = Math.Abs(u - 0.5f);
+            if (dx > w) return false;
+            float top = bottom + h + t - dx * h / w;    // the outer edge falls off to the sides
+            float low = top - t;
+            return v <= top && v >= low && v >= bottom - 0.02f;
+        }
 
         /// <summary>A collect-objective mushroom: red cap with white spots on a cream stem.</summary>
         public static PixelBuffer Mushroom(int size) => Outlined(size, InMushroom, (u, v) =>

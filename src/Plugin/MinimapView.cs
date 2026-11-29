@@ -18,6 +18,8 @@ namespace SpellBrigadeMinimap
         const float PinnedEnemySize = 18f;
         const float BossSize = 26f;
         static readonly Rgba EnemyOutline = new Rgba(20, 20, 22, 235);
+        static readonly Rgba TrailColor = new Rgba(214, 120, 255, 150);   // the jellyfish trail's violet glow
+        const float TrailRadius = 1.6f;
         const float SquareBorder = 2f;
         static readonly Color FrameColor = new Color(0.85f, 0.88f, 0.95f, 0.9f);
         static readonly Color Background = new Color(0.09f, 0.09f, 0.1f, 0.92f);
@@ -46,6 +48,8 @@ namespace SpellBrigadeMinimap
         readonly PixelBuffer dotPixels = new PixelBuffer(DotTextureSize, DotTextureSize);
         readonly List<(float x, float y, int rank)> dotSpots = new List<(float, float, int)>();
         readonly Texture2D dotTexture;
+        readonly Sprite pointer;
+        readonly Sprite[] glyphKinds;   // indexed by GlyphShape (the game's MagicCircleType order)
         readonly Sprite disc, ring, arrow, diamond, roundShape, badgeRing, burst, burstErupting, burstSpent, portal, tornado, boss, ghost;
         readonly Sprite[] pieceSprites;
         readonly Sprite crosshair;
@@ -72,6 +76,21 @@ namespace SpellBrigadeMinimap
         static readonly Rgba CounterText = new Rgba(253, 248, 206);
         static readonly Rgba CounterPill = new Rgba(24, 24, 26, 235);
         const float GhostSize = 16f, PillarSize = 18f;
+        // Off-map pointers: the bubble's size for an icon of size 1, and how much of the bubble's disc the icon fills.
+        const float PointerScale = 1.45f, PointerIconShare = 0.62f;
+        // Timers running out: the warning colour (cream for markers that are red already).
+        static readonly Color WarningColor = new Color(1f, 0.22f, 0.16f, 1f);
+        // Order numbers: a pill with the place in the order beside each glyph, a ring around the next one.
+        const int OrderNumberScale = 2;
+        const float OrderNumberHeight = 11f, NextRingSize = 1.9f;
+        static readonly Rgba OrderNumberText = new Rgba(253, 248, 206), OrderNumberPill = new Rgba(24, 24, 26, 235);
+        readonly Dictionary<int, Sprite> orderNumbers = new Dictionary<int, Sprite>();
+        // Swamp ritual circles, by MagicCircleType: buffs in cool or green colours, harm in hot or dark ones.
+        const float GlyphIdleAlpha = 0.4f, GlyphFillAlpha = 0.18f, GlyphIconSize = 18f, GlyphPreGlowAlpha = 0.6f;
+        // A glyph whose kind nobody has seen yet: a neutral stone grey. Its badge's ring: green for a boon, red for harm.
+        static readonly Color GlyphUnknown = new Color(0.78f, 0.8f, 0.74f, 1f);
+        static readonly Color GlyphBoon = new Color(0.47f, 0.86f, 0.55f, 1f), GlyphHarm = new Color(0.96f, 0.3f, 0.28f, 1f);
+        float now;
         // Objective colours (the game's icons are white copies the minimap tints): blue for most, the herding pen
         // green, objects to push yellow until they're in the zone, the hunt target gold, the sacrifice red, and the
         // clean objective its goo's colour (ObjectivePieces.GooColour).
@@ -103,6 +122,10 @@ namespace SpellBrigadeMinimap
             disc = SpriteFactory.ToSprite(ShapeSprites.Disc(32, 0.12f));
             ring = SpriteFactory.ToSprite(ShapeSprites.Ring(128, 0.03f));
             arrow = SpriteFactory.ToSprite(ShapeSprites.Arrow(32));
+            pointer = SpriteFactory.ToSprite(ShapeSprites.Pointer(64));
+            var shapes = (GlyphShape[])System.Enum.GetValues(typeof(GlyphShape));
+            glyphKinds = new Sprite[shapes.Length];
+            for (int i = 0; i < shapes.Length; i++) glyphKinds[i] = SpriteFactory.ToSprite(ShapeSprites.GlyphKind(48, shapes[i]));
             diamond = SpriteFactory.ToSprite(ShapeSprites.Diamond(32, 0.1f));
             roundShape = SpriteFactory.ToSprite(ShapeSprites.Disc(256, 0f));
             badgeRing = SpriteFactory.ToSprite(ShapeSprites.Ring(64, 0.12f));
@@ -201,6 +224,7 @@ namespace SpellBrigadeMinimap
                     Mathf.Max(0.01f, canvas.scaleFactor), HudGap, MaxHudMoveShare * 1080f)
                 : 0f;
             ApplyLayout();
+            now = Time.unscaledTime;
             group.alpha = cfg.Opacity.Value;
             float half = (cfg.Size.Value - 2f * panelInset) * 0.5f;
             var view = new MapView(s.Center, yaw, radius, half);
@@ -228,9 +252,26 @@ namespace SpellBrigadeMinimap
                     // Push zone (blue) / herding pen (green) at its real size, a soft fill and an edge, once found.
                     if (cfg.HideUndiscoveredObjectives.Value && !discovery.IsKnown(z.Key)) continue;
                     Vector2 at = ToUnity(MapMath.WorldToPanel(view, z.Center));
-                    Color c = ZoneTint(z);
+                    Color c = Warn(ZoneTint(z), z.Icon, s.Objectives);
                     zones.Place(roundShape, WithAlpha(c, ZoneFillAlpha), at, z.Radius * 2f * scale, 0f);
                     zones.Place(ring, WithAlpha(c, ZoneRingAlpha), at, z.Radius * 2f * scale, 0f);
+                }
+            if (cfg.ShowGlyphs.Value)
+                foreach (var c in s.RitualCircles)
+                {
+                    // A glyph only once someone in the party has had its pre-glow or the lit glyph on screen: at its
+                    // real size in its kind's colour, a faint ring and fill for the pre-glow, filled while it works
+                    // (blinking as its effect runs out).
+                    if (!GlyphRevealed(c, discovery)) continue;
+                    Vector2 at = ToUnity(MapMath.WorldToPanel(view, c.Pos));
+                    float d = Mathf.Max(6f, c.Radius * 2f * scale);
+                    Color tint = GlyphTint(c, discovery);
+                    float ringAlpha = c.State == GlyphState.Idle ? GlyphIdleAlpha
+                                    : c.State == GlyphState.Next ? 0.55f + 0.35f * Mathf.Sin(now * 5f)
+                                    : ZoneRingAlpha;
+                    if (c.State == GlyphState.Working) zones.Place(roundShape, WithAlpha(tint, GlyphFillAlpha), at, d, 0f);
+                    else if (c.State == GlyphState.Charging) zones.Place(roundShape, WithAlpha(tint, GlyphFillAlpha * 0.5f), at, d, 0f);
+                    zones.Place(ring, WithAlpha(tint, ringAlpha), at, d, 0f);
                 }
             if (cfg.ShowMapFeatures.Value)
                 foreach (var g in s.Geysers)
@@ -290,9 +331,11 @@ namespace SpellBrigadeMinimap
                     Vector3 w = t.Target.position;
                     NVec2 hp = MapMath.WorldToPanel(view, new NVec2(w.x, w.z));
                     var huntIcon = s.Objectives.PieceIcon(t.Target, PieceKind.Hunt);
-                    if (huntIcon != null) DrawIcon(hp, ObjectiveIconSize, half, HuntGold, huntIcon, pin: true);
+                    if (huntIcon != null) DrawIcon(hp, ObjectiveIconSize, half, Warn(HuntGold, GameIcons.Hunt, s.Objectives), huntIcon, pin: true);
                     else DrawPoint(crosshair, Color.white, hp, CrosshairSize, half, clamp: true);
                 }
+            if (cfg.ShowGlyphs.Value)
+                foreach (var c in s.RitualCircles) DrawGlyphIcon(c, view, discovery);
             if (cfg.ShowMoreEvents.Value)
                 foreach (var m in markers)
                     if (!m.Zone) DrawPoint(diamond, m.Color, MapMath.WorldToPanel(view, m.Pos), 16f, half, clamp: true);
@@ -318,6 +361,14 @@ namespace SpellBrigadeMinimap
                 // stands out on any ground (the ice map's red bushes included).
                 float toPx = DotTextureSize / (2f * view.HalfSize);
                 dotSpots.Clear();
+                // The jellyfish's damaging trails first, under every enemy: small glowing dots.
+                foreach (var t in s.TrailDots)
+                {
+                    NVec2 p = MapMath.WorldToPanel(view, t);
+                    if (!MapMath.IsInside(p, view.HalfSize)) continue;
+                    any = true;
+                    dotPixels.FillCircle((p.X + view.HalfSize) * toPx, (p.Y + view.HalfSize) * toPx, TrailRadius, TrailColor);
+                }
                 foreach (var e in s.Enemies)
                 {
                     NVec2 p = MapMath.WorldToPanel(view, e.Pos);
@@ -363,7 +414,7 @@ namespace SpellBrigadeMinimap
             if (poi.Pillar != null)
             {
                 // An order-objective bonfire: the game's icon in its current state's colour, pinned to the edge
-                // while the game points at it.
+                // while the game points at it (always, with EdgePointers on Objectives or Everything).
                 Color c = PillarIdle;
                 try
                 {
@@ -372,7 +423,11 @@ namespace SpellBrigadeMinimap
                       : st == OrderObjectiveInteractableState.Incorrect ? PillarWrong : PillarIdle;
                 }
                 catch { } // despawned
-                DrawIcon(p, PillarSize, view.HalfSize, c, poi.WhiteSprite != null ? poi.WhiteSprite : GameIcons.White(GameIcons.Order), pin: poi.Shown);
+                c = Warn(c, GameIcons.Order, o);
+                if (DrawIcon(p, PillarSize, view.HalfSize, c, poi.WhiteSprite != null ? poi.WhiteSprite : GameIcons.White(GameIcons.Order),
+                        poi.Shown || PinObjectives, out Vector2 iconAt, out float iconSize)
+                    && cfg.ShowOrderNumbers.Value && poi.OrderNumber > 0)
+                    DrawOrderNumber(iconAt, iconSize, poi.OrderNumber, poi.NextInOrder);
                 return;
             }
             if (poi.Kind == PoiKind.Objective)
@@ -385,7 +440,7 @@ namespace SpellBrigadeMinimap
                 Sprite white = statue ? GameIcons.Statue() : poi.WhiteSprite;
                 if (white != null)
                 {
-                    DrawIcon(p, ObjectiveIconSize, view.HalfSize, statue ? Color.white : ObjectiveTint(name, o), white, pin: poi.ClampToEdge);
+                    DrawIcon(p, ObjectiveIconSize, view.HalfSize, Warn(statue ? Color.white : ObjectiveTint(name, o), name, o), white, pin: poi.ClampToEdge);
                     return;
                 }
             }
@@ -438,12 +493,12 @@ namespace SpellBrigadeMinimap
                             icons.Place(disc, GuideColor, ToUnity(d), GuideDotSize, 0f);
                     }
                 }
-                bool pointed = o.IsPointedAt(piece.Target);
+                bool pointed = o.IsPointedAt(piece.Target) || PinPieces;
                 Sprite icon = PieceIcon(o, piece.Target, piece.Kind);
                 if (icon != null || piece.Kind == PieceKind.Mushroom)
                 {
                     // The game's icon (a blue dot for a mushroom until it's known).
-                    DrawIcon(p, GameIconSize, view.HalfSize, PieceTint(piece.Kind, piece.Done), icon, pin: pointed);
+                    DrawIcon(p, GameIconSize, view.HalfSize, Warn(PieceTint(piece.Kind, piece.Done), GameIcons.PieceName(piece.Kind), o), icon, pin: pointed);
                     continue;
                 }
                 // The game's icon isn't known (yet): the minimap's own.
@@ -470,7 +525,7 @@ namespace SpellBrigadeMinimap
                 if (cfg.HideUndiscoveredObjectives.Value && !discovery.IsKnown(z.Key)) continue;
                 var icon = GameIcons.White(z.Icon);
                 if (icon == null) continue;                                   // the ring alone until it's known
-                DrawIcon(MapMath.WorldToPanel(view, z.Center), ZoneIconSize, view.HalfSize, ZoneTint(z), icon, pin: true);
+                DrawIcon(MapMath.WorldToPanel(view, z.Center), ZoneIconSize, view.HalfSize, Warn(ZoneTint(z), z.Icon, o), icon, pin: true);
             }
         }
 
@@ -673,16 +728,181 @@ namespace SpellBrigadeMinimap
         /// <paramref name="pin"/>.
         /// </summary>
         void DrawIcon(NVec2 p, float size, float half, Color color, Sprite white, bool pin)
+            => DrawIcon(p, size, half, color, white, pin, out _, out _);
+
+        /// <summary>As above; returns whether it was drawn, and where and how big.</summary>
+        bool DrawIcon(NVec2 p, float size, float half, Color color, Sprite white, bool pin, out Vector2 at, out float drawn)
         {
             if (round ? MapMath.IsInsideCircle(p, half) : MapMath.IsInside(p, half))
             {
-                PlaceIcon(ToUnity(p), size, color, white);
-                return;
+                at = ToUnity(p);
+                drawn = size;
+                PlaceIcon(at, size, color, white);
+                return true;
             }
-            if (!pin) return;
-            EdgePin(p, size, half, out Vector2 iconAt, out Vector2 arrowAt, out float angle);
-            PlaceIcon(iconAt, size * 0.8f, color, white);
-            icons.Place(arrow, color == Color.white ? Cream : WithAlpha(color, 1f), arrowAt, 10f, angle - 90f);
+            at = default;
+            drawn = 0f;
+            if (!pin) return false;
+            PlacePointer(p, size, half, color == Color.white ? Cream : WithAlpha(color, 1f), out at);
+            drawn = size * PointerIconShare;
+            PlaceIcon(at, drawn, color, white);
+            return true;
+        }
+
+        /// <summary>
+        /// A glyph's place in the order, on a small pill at its top right; the next one to light also gets a cream
+        /// ring that breathes.
+        /// </summary>
+        void DrawOrderNumber(Vector2 at, float size, int number, bool next)
+        {
+            if (next)
+            {
+                float pulse = 1f + 0.08f * Mathf.Sin(now * 6f);
+                icons.Place(ring, Cream, at, size * NextRingSize * pulse, 0f);
+            }
+            DrawNumberPill(at, size, number);
+        }
+
+        /// <summary>A number on a small dark pill at the top right of an icon of <paramref name="size"/> at <paramref name="at"/>.</summary>
+        void DrawNumberPill(Vector2 at, float size, int number)
+        {
+            if (number < 0) return;
+            if (!orderNumbers.TryGetValue(number, out var sprite))
+            {
+                if (orderNumbers.Count > 256) orderNumbers.Clear();
+                var img = PixelFont.Render(number.ToString(), OrderNumberScale, OrderNumberText, OrderNumberPill, 1, 1, 0);
+                orderNumbers[number] = sprite = SpriteFactory.ToSprite(img, FilterMode.Point);
+            }
+            Rect r = sprite.rect;
+            var badge = new Vector2(OrderNumberHeight * r.width / Mathf.Max(1f, r.height), OrderNumberHeight);
+            icons.Place(sprite, Color.white, at + new Vector2(size * 0.5f, size * 0.4f), badge, 0f);
+        }
+
+        /// <summary>
+        /// <paramref name="color"/>, or the warning colour while the objective with icon <paramref name="icon"/> is
+        /// in the last seconds of its time limit (blinking, see <see cref="TimerBlink"/>).
+        /// </summary>
+        Color Warn(Color color, string icon, ObjectivePieces o)
+        {
+            float warn = cfg.TimerWarningSeconds.Value;
+            if (warn <= 0f || icon == null) return color;
+            return TimerBlink.ShowWarning(o.TimeLeft(icon, now), warn) ? WarnFor(color) : color;
+        }
+
+        /// <summary>The warning colour for a marker normally in <paramref name="color"/> (its alpha kept).</summary>
+        static Color WarnFor(Color color)
+        {
+            bool reddish = color.r > 0.8f && color.g < 0.45f && color.b < 0.45f;
+            Color w = reddish ? Cream : WarningColor;
+            w.a = color.a;
+            return w;
+        }
+
+        /// <summary>
+        /// True once this glyph's kind may be shown: someone in the party has had its pre-glow or the lit glyph on
+        /// screen (or HideUndiscoveredObjectives is off). A waiting glyph shows no kind.
+        /// </summary>
+        bool GlyphRevealed(in RitualCircleDot c, ObjectiveDiscovery discovery)
+            => c.State != GlyphState.Idle && (!cfg.HideUndiscoveredObjectives.Value || discovery.IsKnown(c.KindKey));
+
+        /// <summary>
+        /// A glyph's colour: its kind's (the game's own if it could be read) once revealed, else stone grey; the
+        /// warning colour while it blinks at the end of its effect.
+        /// </summary>
+        Color GlyphTint(in RitualCircleDot c, ObjectiveDiscovery discovery)
+        {
+            Color tint = GlyphRevealed(c, discovery) ? c.GameColor ?? CircleColor(c.Type) : GlyphUnknown;
+            return c.State == GlyphState.Working && TimerBlink.ShowWarning(c.TimeLeft, cfg.TimerWarningSeconds.Value) ? WarnFor(tint) : tint;
+        }
+
+        static bool IsBoon(MagicCircleType t)
+            => t == MagicCircleType.MoveSpeedBuff || t == MagicCircleType.FireRateBuff || t == MagicCircleType.Heal;
+
+        /// <summary>
+        /// A glyph's marker in its middle: a dark badge with a ring and a diamond in its kind's colour. The next one
+        /// also gets a breathing cream ring and its countdown in seconds; lit and next ones off the map are pinned
+        /// to the rim with a pointer.
+        /// </summary>
+        void DrawGlyphIcon(in RitualCircleDot c, in MapView view, ObjectiveDiscovery discovery)
+        {
+            NVec2 p = MapMath.WorldToPanel(view, c.Pos);
+            Color tint = GlyphTint(c, discovery);
+            bool revealed = GlyphRevealed(c, discovery);
+            if (!revealed) return;
+            float size = c.State == GlyphState.Idle ? GlyphIconSize * 0.8f : GlyphIconSize;
+            Vector2 at;
+            if (round ? MapMath.IsInsideCircle(p, view.HalfSize) : MapMath.IsInside(p, view.HalfSize)) at = ToUnity(p);
+            else if (c.State != GlyphState.Idle && PinObjectives)
+            {
+                PlacePointer(p, size, view.HalfSize, WithAlpha(tint, 1f), out at);
+                size *= PointerIconShare;
+            }
+            else return;
+            icons.Place(disc, BadgeColor, at, size, 0f);
+            int kind = (int)c.Type;
+            if (revealed && kind >= 0 && kind < glyphKinds.Length)
+            {
+                // Its kind: the kind's symbol in its colour, a green ring for a boon, red for harm. Faded while it's
+                // only the pre-glow of what's coming.
+                float alpha = c.State == GlyphState.Working ? 1f : GlyphPreGlowAlpha;
+                icons.Place(badgeRing, WithAlpha(IsBoon(c.Type) ? GlyphBoon : GlyphHarm, alpha), at, size, 0f);
+                // The game's own icon for the effect (a stat or element icon, in its own colours), else the
+                // minimap's symbol in the kind's colour.
+                var game = GlyphIcons.For(c.Type);
+                if (game != null) icons.Place(game, new Color(1f, 1f, 1f, alpha), at, Fit(game, size * 0.8f), 0f);
+                else icons.Place(glyphKinds[kind], WithAlpha(tint, alpha), at, size * 0.72f, 0f);
+            }
+            else
+            {
+                Color icon = c.State == GlyphState.Idle ? WithAlpha(tint, 0.7f) : WithAlpha(tint, 1f);
+                icons.Place(badgeRing, icon, at, size, 0f);
+                icons.Place(diamond, icon, at, size * 0.5f, 0f);
+            }
+            if (c.State != GlyphState.Next) return;
+            float pulse = 1f + 0.08f * Mathf.Sin(now * 6f);
+            icons.Place(ring, Cream, at, size * NextRingSize * pulse, 0f);
+            if (!float.IsNaN(c.StartsIn)) DrawNumberPill(at, size, Mathf.CeilToInt(c.StartsIn));
+        }
+
+        static Color CircleColor(MagicCircleType type)
+        {
+            switch (type)
+            {
+                case MagicCircleType.MoveSpeedBuff: return new Color(0.45f, 0.9f, 1f, 1f);
+                case MagicCircleType.FireRateBuff: return new Color(1f, 0.7f, 0.3f, 1f);
+                case MagicCircleType.Heal: return new Color(0.45f, 0.95f, 0.5f, 1f);
+                case MagicCircleType.ApplyAcid: return new Color(0.7f, 0.95f, 0.2f, 1f);
+                case MagicCircleType.ApplyIce: return new Color(0.7f, 0.85f, 1f, 1f);
+                case MagicCircleType.ApplyDamage: return new Color(1f, 0.35f, 0.3f, 1f);
+                case MagicCircleType.ApplyDark: return new Color(0.7f, 0.45f, 1f, 1f);
+                default: return Color.white;
+            }
+        }
+
+        /// <summary>Every found objective is pinned to the rim, not only while the game points at it.</summary>
+        bool PinObjectives => cfg.EdgePointers.Value != EdgePointerMode.GameOnly;
+
+        /// <summary>Every found piece (mushroom, object to push, llama, statue) is pinned to the rim too.</summary>
+        bool PinPieces => cfg.EdgePointers.Value == EdgePointerMode.Everything;
+
+        /// <summary>
+        /// A pointer bubble on the rim for something off the map at <paramref name="p"/>, its tip towards it, like
+        /// the game's screen-edge pointers: dark inside, its rim in <paramref name="rim"/>. Returns where the icon
+        /// goes (the bubble's round part).
+        /// </summary>
+        void PlacePointer(NVec2 p, float iconSize, float half, Color rim, out Vector2 iconAt)
+        {
+            float bubble = iconSize * PointerScale;
+            NVec2 at;
+            float angle;
+            if (round) MapMath.ClampToCircle(p, half, bubble * 0.5f + 1f, out at, out angle);
+            else MapMath.ClampToEdge(p, half, bubble * 0.5f + 1f, out at, out angle);
+            Vector2 centre = ToUnity(at);
+            icons.Place(pointer, rim, centre, bubble, angle - 90f);
+            float rad = angle * Mathf.Deg2Rad;
+            // The round part sits below the sprite's middle, away from the tip.
+            float back = (ShapeSprites.PointerDiscV - 0.5f) * bubble;
+            iconAt = centre + new Vector2(Mathf.Cos(rad), Mathf.Sin(rad)) * back;
         }
 
         /// <summary>

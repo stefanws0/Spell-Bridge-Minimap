@@ -32,6 +32,36 @@ namespace SpellBrigadeMinimap
 
     internal enum FeatureKind { Portal }
 
+    /// <summary>Waiting its turn; the one the game lights next; lighting up; its effect is on.</summary>
+    internal enum GlyphState { Idle, Next, Charging, Working }
+
+    /// <summary>
+    /// One of the swamp's glyphs (the game's ritual circles, <c>MagicCircle</c>): every location on the map, which one
+    /// lights up next and when, and how long a lit one's effect has left.
+    /// </summary>
+    internal struct RitualCircleDot
+    {
+        public NVec2 Pos;
+        public float Radius;
+        public MagicCircleType Type;
+        public GlyphState State;
+        /// <summary>Seconds of effect left while working (NaN otherwise or if not known).</summary>
+        public float TimeLeft;
+        /// <summary>For the next glyph: seconds until it lights up (NaN if not known).</summary>
+        public float StartsIn;
+        /// <summary>Its location: same on every player's game (its rounded position).</summary>
+        public ulong Key;
+        /// <summary>
+        /// This location showing this kind, same on every player's game: what counts as found once someone has had
+        /// the glyph (or its faint pre-glow) on screen, so its kind and colour show on the minimap.
+        /// </summary>
+        public ulong KindKey;
+        /// <summary>Where it is in the world (for the on-screen check).</summary>
+        public Vector3 World;
+        /// <summary>The kind's colour as the game draws it (read from its materials), or null if not known.</summary>
+        public Color? GameColor;
+    }
+
     /// <summary>A fixed part of the level worth marking (a teleport portal).</summary>
     internal struct FeatureDot
     {
@@ -65,6 +95,10 @@ namespace SpellBrigadeMinimap
         public bool Shown;
         /// <summary>A white copy of the game's icon (with a dark edge), for objectives the minimap colours itself.</summary>
         public Sprite WhiteSprite;
+        /// <summary>An order objective's pillar (a glyph on the swamp map): its place in the order, from 1; 0 if not known.</summary>
+        public int OrderNumber;
+        /// <summary>The pillar to light next.</summary>
+        public bool NextInOrder;
 
         public bool ClampToEdge => Kind == PoiKind.Objective || Kind == PoiKind.Boss || Kind == PoiKind.Downed;
     }
@@ -92,6 +126,18 @@ namespace SpellBrigadeMinimap
         readonly List<Transform> tornadoTransforms = new List<Transform>();
         /// <summary>Every geyser and its state right now (updated every frame).</summary>
         public readonly List<GeyserDot> Geysers = new List<GeyserDot>();
+        /// <summary>The swamp's ritual circles that are charging or working right now (updated every frame).</summary>
+        public readonly List<RitualCircleDot> RitualCircles = new List<RitualCircleDot>();
+        /// <summary>Every ritual circle in the level, with when this game first saw its effect come on.</summary>
+        readonly Dictionary<IntPtr, TrackedCircle> ritualCircles = new Dictionary<IntPtr, TrackedCircle>();
+
+        sealed class TrackedCircle
+        {
+            public MagicCircle Circle;
+            /// <summary>Its place in the controller's list (what <c>nextMagicCircleIndex</c> counts in), or -1.</summary>
+            public int Index = -1;
+            public float WorkingSince = -1f;
+        }
         readonly Dictionary<IntPtr, TrackedGeyser> geysers = new Dictionary<IntPtr, TrackedGeyser>();
         int geyserLogs;
 
@@ -121,6 +167,15 @@ namespace SpellBrigadeMinimap
         bool ghostPosValid;
         const float GhostTurnDistance = 0.02f;   // the ghost must move this far in a frame to turn the arrow
 
+        /// <summary>Where the jellyfish (swamp event enemies) have left their damaging trail, right now.</summary>
+        public readonly List<NVec2> TrailDots = new List<NVec2>();
+        // The jellyfish aren't in Enemy.AllEnemies (they're their own event enemy), so they're looked up once a
+        // second, as are their trails; their positions are read every enemy scan.
+        readonly List<JellyfishEventEnemyController> jellyfish = new List<JellyfishEventEnemyController>();
+        readonly List<JellyfishDamageTrail> jellyTrails = new List<JellyfishDamageTrail>();
+        float nextJellyLookup;
+        bool jellyLogged;
+
         /// <summary>Bosses right now (drawn as their own icon, not a dot).</summary>
         public readonly List<NVec2> Bosses = new List<NVec2>();
         /// <summary>Enemies the game points at from the screen edge right now (drawn by their rank's mark, pinned to the edge off the map).</summary>
@@ -147,15 +202,26 @@ namespace SpellBrigadeMinimap
             orderObjective = null;
             Objectives.Reset();
             GameIcons.Reset();
+            GlyphColors.Reset();
+            GlyphIcons.Reset();
             notes.Reset();
             nextOrderLookup = 0f;
             orderLogged = false;
+            orderNumbersLogged = false;
+            circlesLogged = false;
+            glyphLogs = 0;
+            nextGlyphLog = 0f;
             pillarOfTarget.Clear();
             ghostPosValid = false;
             typeInfo.Clear();
             ranker = new EnemyRanker(Mod.Settings.BigEnemyHealth.Value, Mod.Settings.HeavyEnemyHealth.Value, SwarmMinCount);
             PointedEnemies.Clear();
             enemyOfTarget.Clear();
+            jellyfish.Clear();
+            jellyTrails.Clear();
+            TrailDots.Clear();
+            nextJellyLookup = 0f;
+            jellyLogged = false;
             pieceObjectTargets.Clear();
             Players.Clear();
             Enemies.Clear();
@@ -174,6 +240,9 @@ namespace SpellBrigadeMinimap
             AddElites(rm.frozenAncientsConfiguration);
             AddElites(rm.pyrestormPitConfiguration);
             AddElites(rm.astralPlanesConfiguration);
+            AddElites(rm.swampConfiguration);
+            ritualCircles.Clear();
+            RitualCircles.Clear();
         }
 
         public void Tick(float now, bool wantEnemies, bool wantPois, bool wantFeatures)
@@ -185,6 +254,7 @@ namespace SpellBrigadeMinimap
                 Features.Clear();
                 Tornadoes.Clear();
                 Geysers.Clear();
+                RitualCircles.Clear();
             }
             else
             {
@@ -195,9 +265,14 @@ namespace SpellBrigadeMinimap
                 }
                 TrackTornadoes();
                 TrackGeysers();
+                TrackRitualCircles();
             }
 
-            if (!wantEnemies) Enemies.Clear();
+            if (!wantEnemies)
+            {
+                Enemies.Clear();
+                TrailDots.Clear();
+            }
             else if (now >= nextEnemyScan)
             {
                 nextEnemyScan = now + EnemyInterval;
@@ -227,13 +302,15 @@ namespace SpellBrigadeMinimap
                 {
                     var e = elites[i];
                     if (e == null) continue;
+                    // The normal pool, and (since the Sinking Murk update) the pool used after the first cycle in Endless.
                     var weighted = e.weightedEnemies;
-                    if (weighted == null) continue;
-                    for (int j = 0; j < weighted.Count; j++)
-                    {
-                        var w = weighted[j];
-                        if (w != null) eliteTypes.Add((int)w.Enemy);
-                    }
+                    if (weighted != null)
+                        for (int j = 0; j < weighted.Count; j++)
+                            if (weighted[j] != null) eliteTypes.Add((int)weighted[j].Enemy);
+                    var endless = e.weightedEnemiesAfterFirstCycle;
+                    if (endless != null)
+                        for (int j = 0; j < endless.Count; j++)
+                            if (endless[j] != null) eliteTypes.Add((int)endless[j].Enemy);
                 }
             }
             catch (Exception ex) { LogOnce.Error("reading elite enemy types", ex); }
@@ -343,6 +420,7 @@ namespace SpellBrigadeMinimap
                 ranker.Observe(info.Type, info.BaseHealth);
                 scanned.Add((e.transform.position, info));
             }
+            AddJellyfish();
             float swarmBefore = ranker.SwarmHealth;
             ranker.EndScan();
             if (ranker.SwarmHealth != swarmBefore)
@@ -355,6 +433,84 @@ namespace SpellBrigadeMinimap
                 if (rank == EnemyRank.Boss) Bosses.Add(p);
                 else Enemies.Add(new EnemyDot { Pos = p, Rank = rank });
             }
+        }
+
+        /// <summary>
+        /// The swamp's jellyfish event: its jellyfish (ranked by their health like any enemy) and the trail each
+        /// leaves behind.
+        /// </summary>
+        void AddJellyfish()
+        {
+            float now = Time.unscaledTime;
+            if (now >= nextJellyLookup)
+            {
+                nextJellyLookup = now + 1f;
+                jellyfish.Clear();
+                jellyTrails.Clear();
+                try
+                {
+                    var found = UnityEngine.Object.FindObjectsOfType<JellyfishEventEnemyController>();
+                    for (int i = 0; i < found.Length; i++) if (found[i] != null) jellyfish.Add(found[i]);
+                    var trails = UnityEngine.Object.FindObjectsOfType<JellyfishDamageTrail>();
+                    for (int i = 0; i < trails.Length; i++) if (trails[i] != null) jellyTrails.Add(trails[i]);
+                }
+                catch (Exception e) { LogOnce.Error("finding the jellyfish", e); }
+                if (!jellyLogged && jellyfish.Count > 0)
+                {
+                    jellyLogged = true;
+                    Mod.Log.LogInfo($"Jellyfish event: {jellyfish.Count} jellyfish, {jellyTrails.Count} trails.");
+                }
+            }
+
+            foreach (var j in jellyfish)
+            {
+                try
+                {
+                    if (j == null || !j.isActiveAndEnabled) continue;
+                    var info = JellyfishInfo(j);
+                    scanned.Add((j.transform.position, info));
+                }
+                catch { } // destroyed between lookups
+            }
+
+            TrailDots.Clear();
+            foreach (var t in jellyTrails)
+            {
+                try
+                {
+                    if (t == null || !t.isActiveAndEnabled) continue;
+                    var segments = t.Segments;
+                    if (segments == null) continue;
+                    for (int i = 0; i < segments.Count; i++)
+                    {
+                        var seg = segments[i];
+                        if (seg == null || !seg.isActiveAndEnabled) continue;
+                        Vector3 p = seg.transform.position;
+                        TrailDots.Add(new NVec2(p.x, p.z));
+                    }
+                }
+                catch { } // despawned between lookups
+            }
+        }
+
+        EnemyTypeInfo JellyfishInfo(JellyfishEventEnemyController j)
+        {
+            int key = (int)EnemyType.Jellyfish;
+            if (typeInfo.TryGetValue(key, out var info)) return info;
+            info = new EnemyTypeInfo { Type = key };
+            try
+            {
+                var hc = j.enemyHealthContainer;
+                if (hc != null)
+                {
+                    info.BaseHealth = hc.maxHealth;
+                    info.Boss = hc.isBoss;
+                }
+            }
+            catch (Exception ex) { LogOnce.Error("reading a jellyfish's health", ex); }
+            typeInfo[key] = info;
+            if (loggedTypes.Add(key)) Mod.Log.LogInfo($"Enemy Jellyfish: base health {info.BaseHealth:0.#}.");
+            return info;
         }
 
         EnemyTypeInfo InfoFor(Enemy e)
@@ -468,6 +624,46 @@ namespace SpellBrigadeMinimap
                     }
             }
             catch (Exception e) { LogOnce.Error("reading the order objective's mushrooms", e); }
+
+            try { NumberPillars(); }
+            catch (Exception e) { LogOnce.Error("reading the order objective's order", e); }
+        }
+
+        readonly List<int> order = new List<int>();
+        bool orderNumbersLogged;
+
+        /// <summary>
+        /// Gives each order-objective pillar (the swamp's glyphs) its place in the order, and marks the next one to
+        /// light (see <see cref="OrderReader"/>).
+        /// </summary>
+        void NumberPillars()
+        {
+            if (orderObjective == null) return;
+            var list = orderObjective.interactableObjects;
+            if (list == null || list.Count == 0) return;
+            if (!OrderReader.TryRead(orderObjective, order, out int position, out bool wholeOrder)) return;
+            if (!orderNumbersLogged)
+            {
+                orderNumbersLogged = true;
+                Mod.Log.LogInfo($"Order objective: {(wholeOrder ? "fixed order" : "random order")}, {order.Count} of {list.Count} places known, {position} lit.");
+            }
+            foreach (var poi in Pois)
+            {
+                if (poi.Pillar == null) continue;
+                int index = IndexOf(list, poi.Pillar);
+                if (index < 0) continue;
+                int place = order.IndexOf(index);
+                if (place < 0) continue;
+                poi.OrderNumber = place + 1;
+                poi.NextInOrder = wholeOrder && place == position;
+            }
+        }
+
+        static int IndexOf(Il2CppSystem.Collections.Generic.List<OrderObjectiveInteractable> list, OrderObjectiveInteractable pillar)
+        {
+            for (int i = 0; i < list.Count; i++)
+                if (list[i] != null && list[i].Pointer == pillar.Pointer) return i;
+            return -1;
         }
 
         /// <summary>Looks up the running order objective (once a second); null if there is none or it despawned.</summary>
@@ -566,6 +762,37 @@ namespace SpellBrigadeMinimap
             }
             catch (Exception e) { LogOnce.Error("finding teleport portals", e); }
 
+            try
+            {
+                // The swamp's glyphs (ritual circles): they stay put, and the controller lights them one after
+                // another, picking the next one at random. Its list has every one, lit or not.
+                // The swamp has several controllers, each with its own glyphs.
+                var seen = new HashSet<IntPtr>();
+                var controllers = UnityEngine.Object.FindObjectsOfType<MagicCircleController>();
+                for (int k = 0; k < controllers.Length; k++)
+                {
+                    var list = controllers[k] != null ? controllers[k].magicCircles : null;
+                    if (list != null)
+                        for (int i = 0; i < list.Count; i++) Track(list[i], k * 100 + i);
+                }
+                // Also every glyph in the scene the controller's list doesn't hold (in case it holds templates).
+                var found = UnityEngine.Object.FindObjectsOfType<MagicCircle>();
+                for (int i = 0; i < found.Length; i++)
+                    if (found[i] != null && !seen.Contains(found[i].Pointer)) Track(found[i], -1);
+                foreach (var key in ritualCircles.Keys.Where(k => !seen.Contains(k)).ToList()) ritualCircles.Remove(key);
+
+                void Track(MagicCircle c, int index)
+                {
+                    // Prefabs and other assets aren't in a scene: they're not on the map.
+                    if (c == null || !c.gameObject.scene.IsValid()) return;
+                    seen.Add(c.Pointer);
+                    if (!ritualCircles.TryGetValue(c.Pointer, out var t))
+                        ritualCircles[c.Pointer] = t = new TrackedCircle { Circle = c };
+                    t.Index = index;
+                }
+            }
+            catch (Exception e) { LogOnce.Error("finding ritual circles", e); }
+
             tornadoTransforms.Clear();
             try
             {
@@ -575,10 +802,10 @@ namespace SpellBrigadeMinimap
             }
             catch (Exception e) { LogOnce.Error("finding tornadoes", e); }
 
-            if (!featuresLogged && (traps > 0 || portals > 0 || tornadoTransforms.Count > 0))
+            if (!featuresLogged && (traps > 0 || portals > 0 || tornadoTransforms.Count > 0 || ritualCircles.Count > 0))
             {
                 featuresLogged = true;
-                Mod.Log.LogInfo($"Map features: {traps} geysers, {portals} portals ({open} open), {tornadoTransforms.Count} tornadoes.");
+                Mod.Log.LogInfo($"Map features: {traps} geysers, {portals} portals ({open} open), {tornadoTransforms.Count} tornadoes, {ritualCircles.Count} ritual circles.");
             }
         }
 
@@ -616,6 +843,127 @@ namespace SpellBrigadeMinimap
                 catch { } // destroyed between scans
             }
         }
+
+        /// <summary>
+        /// Every glyph (ritual circle) and its state: working (<c>isApplyingEffect</c>), charging (switched on, effect
+        /// not on yet), next (the controller's <c>nextMagicCircleIndex</c>, lighting at <c>nextMagicCircleSharedTime</c>
+        /// on the network clock) or idle. A working glyph's time left is counted from when this game first saw its
+        /// effect come on, for the configuration's effect duration.
+        /// </summary>
+        void TrackRitualCircles()
+        {
+            RitualCircles.Clear();
+            if (ritualCircles.Count == 0) return;
+            float now = Time.time;
+
+            int enabled = 0;
+            foreach (var t in ritualCircles.Values)
+            {
+                try
+                {
+                    var c = t.Circle;
+                    if (c == null) continue;
+                    bool on = c.isActiveAndEnabled && !c.isDespawning;
+                    bool working = on && c.isApplyingEffect;
+                    if (!working) t.WorkingSince = -1f;
+                    else if (t.WorkingSince < 0f) t.WorkingSince = now;
+                    if (on && !working) enabled++;
+                    float left = float.NaN;
+                    var cfg = c.magicCircleConfiguration;
+                    if (working && cfg != null && cfg.MagicCircleEffectActiveDuration > 0f)
+                        left = cfg.MagicCircleEffectActiveDuration - (now - t.WorkingSince);
+                    var state = working ? GlyphState.Working : on ? GlyphState.Charging : GlyphState.Idle;
+                    Vector3 p = GlyphCenter(c);
+                    RitualCircles.Add(new RitualCircleDot
+                    {
+                        Pos = new NVec2(p.x, p.z), Radius = c.CalculateWorldRadius(), Type = c.magicCircleType,
+                        State = state, TimeLeft = left, Key = KeyOfPosition(p), World = p,
+                        KindKey = KeyOfPosition(p) | (((ulong)((int)c.magicCircleType + 1) & 0x7F) << 56),
+                        GameColor = on ? GlyphColors.Of(c) : null,
+                        StartsIn = float.NaN,
+                    });
+                }
+                catch { } // destroyed between scans
+            }
+            // If every glyph that isn't working reads as switched on, they're simply all enabled while they wait:
+            // none of them is charging.
+            if (enabled > 1 && enabled >= ritualCircles.Count - 1)
+                for (int i = 0; i < RitualCircles.Count; i++)
+                {
+                    var d = RitualCircles[i];
+                    if (d.State != GlyphState.Charging) continue;
+                    d.State = GlyphState.Idle;
+                    RitualCircles[i] = d;
+                }
+            if (!circlesLogged)
+            {
+                circlesLogged = true;
+                Mod.Log.LogInfo($"Glyphs: {ritualCircles.Count} in the level, {enabled} switched on and not working.");
+            }
+            LogGlyphDetails(now);
+        }
+
+        float nextGlyphLog;
+        int glyphLogs;
+        const int MaxGlyphLogs = 15;
+
+        /// <summary>
+        /// Every 10 seconds (15 times a run): each glyph's raw state, for checking the glyph layer against the game.
+        /// </summary>
+        void LogGlyphDetails(float now)
+        {
+            if (glyphLogs >= MaxGlyphLogs || now < nextGlyphLog) return;
+            nextGlyphLog = now + 10f;
+            glyphLogs++;
+            try
+            {
+                double server = double.NaN;
+                var nm = NetworkManager.Singleton;
+                if (nm != null) server = nm.ServerTime.Time;
+                var sb = new System.Text.StringBuilder();
+                sb.Append($"Glyph check {glyphLogs}: time {now:0.0}, server {server:0.0}, you at {Center.X:0},{Center.Y:0}.");
+                foreach (var t in ritualCircles.Values)
+                {
+                    var c = t.Circle;
+                    if (c == null) continue;
+                    Vector3 p = c.transform.position, centre = GlyphCenter(c);
+                    string visual = $", centre {centre.x:0},{centre.z:0}";
+                    try
+                    {
+                        var bv = c.baseVisual;
+                        if (bv != null) { Vector3 v = bv.transform.position; visual += $", visual at {v.x:0},{v.z:0} {(bv.gameObject.activeInHierarchy ? "shown" : "hidden")}"; }
+                    }
+                    catch { }
+                    sb.Append($"\n  #{t.Index} '{c.name}' {c.magicCircleType} at {p.x:0},{p.z:0} r {c.CalculateWorldRadius():0.#}{visual}; active {c.gameObject.activeInHierarchy}, enabled {c.enabled}, applying {c.isApplyingEffect}, despawning {c.isDespawning}, spawn {c.spawnTimestamp:0.0}, effect {c.startEffectTimestamp:0.0}, despawn {c.startDespawnTimestamp:0.0}, charge {c.chargeTime:0.0}");
+                }
+                foreach (var d in RitualCircles) sb.Append($"\n  drawn: {d.Type} at {d.Pos.X:0},{d.Pos.Y:0} {d.State}");
+                Mod.Log.LogInfo(sb.ToString());
+            }
+            catch (Exception e) { LogOnce.Error("logging the glyphs", e); }
+        }
+
+        /// <summary>
+        /// Where a glyph really is: the middle of its trigger collider (the area its effect covers), else its
+        /// visual, else its own transform.
+        /// </summary>
+        static Vector3 GlyphCenter(MagicCircle c)
+        {
+            try
+            {
+                var col = c.circleCollider;
+                if (col != null) return col.bounds.center;
+            }
+            catch { }
+            try
+            {
+                var bv = c.baseVisual;
+                if (bv != null) return bv.transform.position;
+            }
+            catch { }
+            return c.transform.position;
+        }
+
+        bool circlesLogged;
 
         void TrackTornadoes()
         {
