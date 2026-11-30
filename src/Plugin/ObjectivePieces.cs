@@ -30,11 +30,17 @@ namespace SpellBrigadeMinimap
         public int Done, Total;
     }
 
-    /// <summary>A push objective's zone or a herding objective's pen.</summary>
+    /// <summary>A push objective's zone, a herding objective's pen, the sacrifice circle or the clean objective's goo patch.</summary>
     internal struct ObjectiveZone
     {
         public NVec2 Center;
+        /// <summary>A round zone's radius; for a box, half its diagonal (how far it reaches from its middle).</summary>
         public float Radius;
+        /// <summary>A box (the clean objective's square patch of goo) rather than a circle.</summary>
+        public bool Box;
+        /// <summary>A box's world size (X, Z) and turn about the up axis (degrees, Unity's Y rotation).</summary>
+        public NVec2 Size;
+        public float Turn;
         /// <summary>Where it is in the world (for the found-on-screen check).</summary>
         public Vector3 World;
         /// <summary>Its objective's key: found once the objective or the zone itself has been seen.</summary>
@@ -59,6 +65,8 @@ namespace SpellBrigadeMinimap
         public readonly List<Piece> HuntTargets = new List<Piece>();
         /// <summary>The running clean objective's goo colour (see <see cref="ReadGooColour"/>), if there is one.</summary>
         public Color? GooColour { get; private set; }
+        /// <summary>The running clean objective's goo patch (for reading where goo is left), if it's on the map.</summary>
+        public CleanObjectiveZone CleanZone { get; private set; }
 
         readonly Dictionary<IntPtr, PieceKind> pieceTransforms = new Dictionary<IntPtr, PieceKind>();
         readonly Dictionary<IntPtr, ulong> keys = new Dictionary<IntPtr, ulong>();
@@ -90,6 +98,7 @@ namespace SpellBrigadeMinimap
             Zones.Clear();
             HuntTargets.Clear();
             GooColour = null;
+            CleanZone = null;
             pieceTransforms.Clear();
             pointedPieces.Clear();
             pieceIcons.Clear();
@@ -117,12 +126,15 @@ namespace SpellBrigadeMinimap
             Pieces.Clear();
             Counts.Clear();
             Zones.Clear();
+            CleanZone = null;
             pieceTransforms.Clear();
             pointedPieces.Clear();
             try { ScanCollect(); } catch (Exception e) { LogOnce.Error("reading the collect objective", e); }
             try { ScanPush(); } catch (Exception e) { LogOnce.Error("reading the push objective", e); }
             try { ScanHerd(); } catch (Exception e) { LogOnce.Error("reading the herding objective", e); }
             try { ScanPetrified(); } catch (Exception e) { LogOnce.Error("reading the petrified enemies objective", e); }
+            try { ScanSacrifice(); } catch (Exception e) { LogOnce.Error("reading the sacrifice objective", e); }
+            try { ScanClean(); } catch (Exception e) { LogOnce.Error("reading the clean objective", e); }
             ReadTimers(now);
         }
 
@@ -376,6 +388,41 @@ namespace SpellBrigadeMinimap
             if (left == 0 && total <= 0) return;
             Counts.Add(new ObjectiveCount { Kind = PieceKind.Statue, Done = done, Total = Math.Max(total, done) });
             Once("petrified", $"Petrified enemies objective: {left} standing, {done}/{total} broken.");
+        }
+
+        /// <summary>The sacrifice objective's red circle, at the size the game gives it for this many players.</summary>
+        void ScanSacrifice()
+        {
+            if (sacrifice == null || sacrifice.hasEnded) return;
+            var point = sacrifice.activeSacrificePoint;
+            if (point == null || !point.isActiveAndEnabled || point.isDespawning) return;
+            float r = point.radius;
+            if (r <= 0f) return;
+            Vector3 c = point.transform.position;
+            Zones.Add(new ObjectiveZone { Center = new NVec2(c.x, c.z), Radius = r, World = c, Key = KeyFor(point.transform), Icon = GameIcons.Sacrifice });
+            Once("sacrifice", $"Sacrifice objective: {point.GetIl2CppType().Name} at {c.x:0},{c.z:0} radius {r:0.#}.");
+        }
+
+        /// <summary>The clean objective's square patch of goo (its trigger box, which the goo is painted inside).</summary>
+        void ScanClean()
+        {
+            if (clean == null || clean.isDespawning) return;
+            var zone = clean.cleanZone;
+            if (zone == null || !zone.isActiveAndEnabled) return;
+            var box = zone.zoneTrigger;
+            if (box == null) return;
+            var t = box.transform;
+            Vector3 c = t.TransformPoint(box.center);
+            Vector3 ls = t.lossyScale;
+            var size = new NVec2(Mathf.Abs(box.size.x * ls.x), Mathf.Abs(box.size.z * ls.z));
+            if (size.X <= 0.01f || size.Y <= 0.01f) return;
+            Zones.Add(new ObjectiveZone
+            {
+                Center = new NVec2(c.x, c.z), Radius = size.Length() * 0.5f, World = c, Key = KeyFor(zone.transform),
+                Icon = GameIcons.Clean, Box = true, Size = size, Turn = t.eulerAngles.y,
+            });
+            CleanZone = zone;
+            Once("clean-zone", $"Clean objective: goo patch at {c.x:0},{c.z:0}, {size.X:0.#} x {size.Y:0.#}, turned {t.eulerAngles.y:0}, bounds {zone.GetBounds()}.");
         }
 
         void Once(string key, string message)

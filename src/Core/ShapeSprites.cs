@@ -23,6 +23,16 @@ namespace SpellBrigadeMinimap.Core
             return d <= 0.5f && d >= 0.5f - thickness ? Rgba.White : Rgba.Clear;
         });
 
+        /// <summary>A hollow white square, used for box-shaped zones.</summary>
+        public static PixelBuffer SquareRing(int size, float thickness) => Render(size, (u, v) =>
+        {
+            float d = Math.Max(Math.Abs(u - 0.5f), Math.Abs(v - 0.5f));
+            return d <= 0.5f && d >= 0.5f - thickness ? Rgba.White : Rgba.Clear;
+        });
+
+        /// <summary>A filled white square.</summary>
+        public static PixelBuffer Square(int size) => Render(size, (u, v) => Rgba.White);
+
         /// <summary>An arrowhead pointing up (+Y) with a dark border.</summary>
         public static PixelBuffer Arrow(int size) => Render(size, (u, v) =>
         {

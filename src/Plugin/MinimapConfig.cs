@@ -21,7 +21,7 @@ namespace SpellBrigadeMinimap
         public readonly ConfigEntry<float> Radius, MinRadius, MaxRadius, BigEnemyHealth, HeavyEnemyHealth;
         public readonly ConfigEntry<bool> RotateWithCamera, AvoidGameHud;
         public readonly ConfigEntry<bool> ShowEnemies, ShowObjectives, ShowPickups, ShowTeammates, ShowMoreEvents, ShowMapFeatures;
-        public readonly ConfigEntry<bool> HideUndiscoveredObjectives, SaveDebugImages;
+        public readonly ConfigEntry<bool> HideUndiscoveredObjectives, SaveDebugImages, ObjectiveHotkeys;
         public readonly ConfigEntry<EdgePointerMode> EdgePointers;
         public readonly ConfigEntry<float> TimerWarningSeconds;
         public readonly ConfigEntry<bool> ShowGlyphs, ShowOrderNumbers;
@@ -86,6 +86,7 @@ namespace SpellBrigadeMinimap
                 "Number the order objective's mushrooms or bonfires in the order to light them, with a ring on the next one. When the game decides each press by chance, only the ones already lit are numbered.");
 
             SaveDebugImages = f.Bind("Debug", "SaveDebugImages", false, "Save the level picture, the game-view colour sample and the finished minimap as PNGs in BepInEx/minimap-debug each run.");
+            ObjectiveHotkeys = f.Bind("Debug", "ObjectiveHotkeys", false, "For testing, as the host: Ctrl+F9 starts a sacrifice objective, Ctrl+F10 a clean objective.");
         }
     }
 }

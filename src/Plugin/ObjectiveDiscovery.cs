@@ -76,13 +76,13 @@ namespace SpellBrigadeMinimap
             foreach (var piece in pieces.Pieces) TryFind(piece, pieces, cam, nm);
             foreach (var piece in pieces.HuntTargets) TryFind(piece, pieces, cam, nm);
 
-            // A push zone or herding pen: found with its objective (same key), or once it has been on screen itself.
+            // A push zone, herding pen, sacrifice circle or patch of goo: found with its objective (same key), or once it has been on screen itself.
             foreach (var zone in pieces.Zones)
             {
                 if (known.Contains(zone.Key) || cam == null || !OnScreen(cam, zone.World)) continue;
                 known.Add(zone.Key);
                 if (foundLogs++ < MaxFoundLogs)
-                    Mod.Log.LogInfo($"{(zone.Icon == GameIcons.PushZone ? "Push zone" : "Herding pen")} found: on screen.");
+                    Mod.Log.LogInfo($"{ZoneName(zone.Icon)} found: on screen.");
                 Share(nm, zone.Key.ToString("x"));
             }
 
@@ -188,6 +188,18 @@ namespace SpellBrigadeMinimap
                 if (added > 0 && Hosting(nm)) Send(nm, payload, toServer: false); // relay to everyone
             }
             catch (Exception e) { LogOnce.Error("receiving found objectives", e); }
+        }
+
+        static string ZoneName(string icon)
+        {
+            switch (icon)
+            {
+                case GameIcons.PushZone: return "Push zone";
+                case GameIcons.HerdingZone: return "Herding pen";
+                case GameIcons.Sacrifice: return "Sacrifice circle";
+                case GameIcons.Clean: return "Goo patch";
+                default: return "Objective zone";
+            }
         }
     }
 }
