@@ -25,6 +25,7 @@ shared with everyone running it.
 ## Changelog
 
 - 1.3.4: Trinkets pickups (from the Trinkets mod, when installed) on the map in their own colour, like the potions, once found (ShowTrinkets)
+- 1.3.3: the sacrifice objective's red circle and the clean objective's patch of goo on the map, at their real size; only the goo that's still left is drawn
 - 1.3.2: no more Il2CppInterop warning in the BepInEx log at startup
 - 1.3.1: swamp glyphs drawn as the game's ring of stones, empty ones too once seen; a glyph's stones fill up as it charges and go one by one as its effect runs out; what a glyph shows has to be seen again each time it lights; jellyfish trails in red
 - 1.3.0: for the Sinking Murk update: swamp glyphs once seen, with the game's icon for what they do (ShowGlyphs), rim pointers for every found objective (EdgePointers), markers blink as an objective's time runs out

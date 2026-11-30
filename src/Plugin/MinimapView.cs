@@ -56,6 +56,8 @@ namespace SpellBrigadeMinimap
         /// </summary>
         readonly Sprite[] glyphStones, glyphGlows, glyphFillStones, glyphFillGlows;
         readonly Sprite[] glyphKinds;   // indexed by GlyphShape (the game's MagicCircleType order)
+        readonly Sprite square;
+        readonly GooMap goo = new GooMap();
         readonly Sprite disc, ring, arrow, diamond, roundShape, badgeRing, burst, burstErupting, burstSpent, portal, tornado, boss, ghost;
         readonly Sprite[] pieceSprites;
         readonly Sprite crosshair;
@@ -106,6 +108,8 @@ namespace SpellBrigadeMinimap
         static readonly Color HuntGold = new Color(1f, 0.76f, 0.18f, 1f);
         static readonly Color SacrificeRed = new Color(0.96f, 0.3f, 0.28f, 1f);
         const float ZoneRingAlpha = 0.9f, ZoneFillAlpha = 0.15f, DoneAlpha = 0.45f;
+        // The sacrifice circle is a danger zone in the game (a red pool): a stronger fill. The goo left to clean.
+        const float SacrificeFillAlpha = 0.22f, GooAlpha = 0.9f, GooLighten = 0.3f;
         // The order objective's bonfires, as the game colours them: waiting, lit in the right order, wrong.
         static readonly Color PillarIdle = ObjectiveBlue;
         static readonly Color PillarCorrect = new Color(0.36f, 0.95f, 0.45f, 1f);
@@ -127,6 +131,7 @@ namespace SpellBrigadeMinimap
             this.cfg = cfg;
             disc = SpriteFactory.ToSprite(ShapeSprites.Disc(32, 0.12f));
             ring = SpriteFactory.ToSprite(ShapeSprites.Ring(128, 0.03f));
+            square = SpriteFactory.ToSprite(ShapeSprites.Square(8));
             arrow = SpriteFactory.ToSprite(ShapeSprites.Arrow(32));
             pointer = SpriteFactory.ToSprite(ShapeSprites.Pointer(64));
             glyphStones = new Sprite[ShapeSprites.GlyphBlocks + 1];
@@ -266,11 +271,25 @@ namespace SpellBrigadeMinimap
             if (cfg.ShowObjectives.Value)
                 foreach (var z in s.Objectives.Zones)
                 {
-                    // Push zone (blue) / herding pen (green) at its real size, a soft fill and an edge, once found.
+                    // Push zone (blue), herding pen (green), sacrifice circle (red) or patch of goo (its colour) at its
+                    // real size, a soft fill and an edge, once found.
                     if (cfg.HideUndiscoveredObjectives.Value && !discovery.IsKnown(z.Key)) continue;
                     Vector2 at = ToUnity(MapMath.WorldToPanel(view, z.Center));
-                    Color c = Warn(ZoneTint(z), z.Icon, s.Objectives);
-                    zones.Place(roundShape, WithAlpha(c, ZoneFillAlpha), at, z.Radius * 2f * scale, 0f);
+                    Color c = Warn(ZoneTint(z, s.Objectives), z.Icon, s.Objectives);
+                    if (z.Box)
+                    {
+                        // The goo patch: only the goo still left (solid, with a dark edge), clear where it's been cleaned.
+                        var size = new Vector2(z.Size.X * scale, z.Size.Y * scale);
+                        float turn = yaw - z.Turn;
+                        // Brightened toward white so even dark or purple goo stands out on the level picture.
+                        if (goo.Update(s.Objectives.CleanZone, z, now) && goo.Sprite != null)
+                            zones.Place(goo.Sprite, WithAlpha(Color.Lerp(c, Color.white, GooLighten), GooAlpha), at, size, turn);
+                        else
+                            zones.Place(square, WithAlpha(c, ZoneFillAlpha), at, size, turn);
+                        continue;
+                    }
+                    float fill = z.Icon == GameIcons.Sacrifice ? SacrificeFillAlpha : ZoneFillAlpha;
+                    zones.Place(roundShape, WithAlpha(c, fill), at, z.Radius * 2f * scale, 0f);
                     zones.Place(ring, WithAlpha(c, ZoneRingAlpha), at, z.Radius * 2f * scale, 0f);
                 }
             if (cfg.ShowGlyphs.Value)
@@ -561,7 +580,7 @@ namespace SpellBrigadeMinimap
                 if (cfg.HideUndiscoveredObjectives.Value && !discovery.IsKnown(z.Key)) continue;
                 var icon = GameIcons.White(z.Icon);
                 if (icon == null) continue;                                   // the ring alone until it's known
-                DrawIcon(MapMath.WorldToPanel(view, z.Center), ZoneIconSize, view.HalfSize, Warn(ZoneTint(z), z.Icon, o), icon, pin: true);
+                DrawIcon(MapMath.WorldToPanel(view, z.Center), ZoneIconSize, view.HalfSize, Warn(ZoneTint(z, o), z.Icon, o), icon, pin: true);
             }
         }
 
@@ -594,7 +613,16 @@ namespace SpellBrigadeMinimap
             }
         }
 
-        static Color ZoneTint(in ObjectiveZone z) => z.Icon == GameIcons.HerdingZone ? PenGreen : ObjectiveBlue;
+        static Color ZoneTint(in ObjectiveZone z, ObjectivePieces o)
+        {
+            switch (z.Icon)
+            {
+                case GameIcons.HerdingZone: return PenGreen;
+                case GameIcons.Sacrifice: return SacrificeRed;
+                case GameIcons.Clean: return o.GooColour ?? ObjectiveBlue;
+                default: return ObjectiveBlue;
+            }
+        }
 
         /// <summary>An objective's colour, by the game's icon on its pointer.</summary>
         static Color ObjectiveTint(string icon, ObjectivePieces o)
