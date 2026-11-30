@@ -55,7 +55,7 @@ namespace SpellBrigadeMinimap
         /// </summary>
         readonly Sprite[] glyphStones, glyphGlows, glyphFillStones, glyphFillGlows;
         readonly Sprite[] glyphKinds;   // indexed by GlyphShape (the game's MagicCircleType order)
-        readonly Sprite square, squareRing;
+        readonly Sprite square;
         readonly GooMap goo = new GooMap();
         readonly Sprite disc, ring, arrow, diamond, roundShape, badgeRing, burst, burstErupting, burstSpent, portal, tornado, boss, ghost;
         readonly Sprite[] pieceSprites;
@@ -108,7 +108,7 @@ namespace SpellBrigadeMinimap
         static readonly Color SacrificeRed = new Color(0.96f, 0.3f, 0.28f, 1f);
         const float ZoneRingAlpha = 0.9f, ZoneFillAlpha = 0.15f, DoneAlpha = 0.45f;
         // The sacrifice circle is a danger zone in the game (a red pool): a stronger fill. The goo left to clean.
-        const float SacrificeFillAlpha = 0.22f, GooAlpha = 0.45f;
+        const float SacrificeFillAlpha = 0.22f, GooAlpha = 0.9f, GooLighten = 0.3f;
         // The order objective's bonfires, as the game colours them: waiting, lit in the right order, wrong.
         static readonly Color PillarIdle = ObjectiveBlue;
         static readonly Color PillarCorrect = new Color(0.36f, 0.95f, 0.45f, 1f);
@@ -131,7 +131,6 @@ namespace SpellBrigadeMinimap
             disc = SpriteFactory.ToSprite(ShapeSprites.Disc(32, 0.12f));
             ring = SpriteFactory.ToSprite(ShapeSprites.Ring(128, 0.03f));
             square = SpriteFactory.ToSprite(ShapeSprites.Square(8));
-            squareRing = SpriteFactory.ToSprite(ShapeSprites.SquareRing(128, 0.03f));
             arrow = SpriteFactory.ToSprite(ShapeSprites.Arrow(32));
             pointer = SpriteFactory.ToSprite(ShapeSprites.Pointer(64));
             glyphStones = new Sprite[ShapeSprites.GlyphBlocks + 1];
@@ -278,14 +277,14 @@ namespace SpellBrigadeMinimap
                     Color c = Warn(ZoneTint(z, s.Objectives), z.Icon, s.Objectives);
                     if (z.Box)
                     {
-                        // The goo patch: the goo still left, see-through where it's been cleaned; its square's edge.
+                        // The goo patch: only the goo still left (solid, with a dark edge), clear where it's been cleaned.
                         var size = new Vector2(z.Size.X * scale, z.Size.Y * scale);
                         float turn = yaw - z.Turn;
+                        // Brightened toward white so even dark or purple goo stands out on the level picture.
                         if (goo.Update(s.Objectives.CleanZone, z, now) && goo.Sprite != null)
-                            zones.Place(goo.Sprite, WithAlpha(c, GooAlpha), at, size, turn);
+                            zones.Place(goo.Sprite, WithAlpha(Color.Lerp(c, Color.white, GooLighten), GooAlpha), at, size, turn);
                         else
                             zones.Place(square, WithAlpha(c, ZoneFillAlpha), at, size, turn);
-                        zones.Place(squareRing, WithAlpha(c, ZoneRingAlpha), at, size, turn);
                         continue;
                     }
                     float fill = z.Icon == GameIcons.Sacrifice ? SacrificeFillAlpha : ZoneFillAlpha;
