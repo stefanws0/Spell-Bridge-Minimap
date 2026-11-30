@@ -126,6 +126,9 @@ namespace SpellBrigadeMinimap
             discovery.Reset();
         }
 
+        // Our own config class is not an IL2CPP type; hide the method so Il2CppInterop
+        // does not warn about it when it registers this MonoBehaviour.
+        [Il2CppInterop.Runtime.Attributes.HideFromIl2Cpp]
         void HandleKeys(MinimapConfig cfg)
         {
             var kb = Keyboard.current;

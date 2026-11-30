@@ -9,7 +9,7 @@ namespace SpellBrigadeMinimap
     {
         public const string Guid = "SpellBrigadeMinimap";
         public const string Name = "Minimap";
-        public const string Version = "1.3.1";
+        public const string Version = "1.3.2";
 
         public override void Load()
         {
