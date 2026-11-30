@@ -136,6 +136,33 @@ namespace SpellBrigadeMinimap
             if (Pressed(kb, cfg.ToggleKey.Value)) hidden = !hidden;
             if (Pressed(kb, cfg.ZoomInKey.Value)) radius = Mathf.Max(cfg.MinRadius.Value, radius / ZoomStep);
             if (Pressed(kb, cfg.ZoomOutKey.Value)) radius = Mathf.Min(cfg.MaxRadius.Value, radius * ZoomStep);
+            if (cfg.ObjectiveHotkeys.Value && kb.ctrlKey.isPressed && kb.shiftKey.isPressed)
+            {
+                if (kb.rKey.wasPressedThisFrame) StartObjective(Objective.Sacrifice);
+                if (kb.gKey.wasPressedThisFrame) StartObjective(Objective.Clean);
+            }
+        }
+
+        /// <summary>Debug: starts an objective (host only), to test how the minimap shows it.</summary>
+        [Il2CppInterop.Runtime.Attributes.HideFromIl2Cpp]
+        static void StartObjective(Objective kind)
+        {
+            try
+            {
+                var nm = Unity.Netcode.NetworkManager.Singleton;
+                var director = ObjectiveDirector.Instance;
+                if (nm == null || !nm.IsServer || director == null) { Mod.Log.LogWarning($"Can't start a {kind} objective: not the host or no run."); return; }
+                var active = director.ActiveObjective;
+                if (active != null)
+                {
+                    // The game allows one objective at a time; starting another throws.
+                    Mod.Log.LogInfo($"Debug: not starting a {kind} objective, one is already running ({active.GetNameTerm()}).");
+                    return;
+                }
+                director.StartObjective(kind);
+                Mod.Log.LogInfo($"Debug: started a {kind} objective.");
+            }
+            catch (Exception e) { Mod.Log.LogError($"Debug: starting a {kind} objective failed: {e}"); }
         }
 
         static bool Pressed(Keyboard kb, string keyName)
