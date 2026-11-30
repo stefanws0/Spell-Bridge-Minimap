@@ -86,7 +86,7 @@ namespace SpellBrigadeMinimap
                 "Number the order objective's mushrooms or bonfires in the order to light them, with a ring on the next one. When the game decides each press by chance, only the ones already lit are numbered.");
 
             SaveDebugImages = f.Bind("Debug", "SaveDebugImages", false, "Save the level picture, the game-view colour sample and the finished minimap as PNGs in BepInEx/minimap-debug each run.");
-            ObjectiveHotkeys = f.Bind("Debug", "ObjectiveHotkeys", false, "For testing, as the host: Ctrl+Shift+R starts a sacrifice objective (the red circle), Ctrl+Shift+G a clean objective (goo). Only while no other objective is running.");
+            ObjectiveHotkeys = f.Bind("Debug", "ObjectiveHotkeys", false, "For testing, as the host: Ctrl+Shift+R starts a sacrifice objective (the red circle), Ctrl+Shift+G a clean objective (goo). Only while no other objective is running. Testing only: a debug objective still running when a wave starts its own stops the game from starting that one.");
         }
     }
 }

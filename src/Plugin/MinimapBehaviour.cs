@@ -152,6 +152,13 @@ namespace SpellBrigadeMinimap
                 var nm = Unity.Netcode.NetworkManager.Singleton;
                 var director = ObjectiveDirector.Instance;
                 if (nm == null || !nm.IsServer || director == null) { Mod.Log.LogWarning($"Can't start a {kind} objective: not the host or no run."); return; }
+                var active = director.ActiveObjective;
+                if (active != null)
+                {
+                    // The game allows one objective at a time; starting another throws.
+                    Mod.Log.LogInfo($"Debug: not starting a {kind} objective, one is already running ({active.GetNameTerm()}).");
+                    return;
+                }
                 director.StartObjective(kind);
                 Mod.Log.LogInfo($"Debug: started a {kind} objective.");
             }
