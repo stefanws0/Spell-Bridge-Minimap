@@ -43,7 +43,7 @@ namespace SpellBrigadeMinimap
             foundLogs = 0;
         }
 
-        public void Tick(float now, List<Poi> pois, ObjectivePieces pieces, List<RitualCircleDot> glyphs)
+        public void Tick(float now, List<Poi> pois, ObjectivePieces pieces, List<RitualCircleDot> glyphs, List<TrinketDot> trinkets)
         {
             current = this;
             NetworkManager nm = null;
@@ -106,6 +106,15 @@ namespace SpellBrigadeMinimap
                 known.Add(g.KindKey);
                 if (foundLogs++ < MaxFoundLogs) Mod.Log.LogInfo($"Glyph {g.Type} ({g.State}) found: on screen.");
                 Share(nm, g.KindKey.ToString("x"));
+            }
+
+            // Trinkets (from the Trinkets mod) like the game's pickups: once someone has had one on screen.
+            foreach (var t in trinkets)
+            {
+                if (known.Contains(t.Key) || cam == null || !OnScreen(cam, t.World)) continue;
+                known.Add(t.Key);
+                if (foundLogs++ < MaxFoundLogs) Mod.Log.LogInfo($"Trinket '{t.Name}' found: on screen.");
+                Share(nm, t.Key.ToString("x"));
             }
 
             if (Hosting(nm) && known.Count > 0 && now >= nextRebroadcast)

@@ -20,7 +20,7 @@ namespace SpellBrigadeMinimap
         public readonly ConfigEntry<float> Size, Margin, BottomOffset, Opacity;
         public readonly ConfigEntry<float> Radius, MinRadius, MaxRadius, BigEnemyHealth, HeavyEnemyHealth;
         public readonly ConfigEntry<bool> RotateWithCamera, AvoidGameHud;
-        public readonly ConfigEntry<bool> ShowEnemies, ShowObjectives, ShowPickups, ShowTeammates, ShowMoreEvents, ShowMapFeatures;
+        public readonly ConfigEntry<bool> ShowEnemies, ShowObjectives, ShowPickups, ShowTrinkets, ShowTeammates, ShowMoreEvents, ShowMapFeatures;
         public readonly ConfigEntry<bool> HideUndiscoveredObjectives, SaveDebugImages;
         public readonly ConfigEntry<EdgePointerMode> EdgePointers;
         public readonly ConfigEntry<float> TimerWarningSeconds;
@@ -69,6 +69,7 @@ namespace SpellBrigadeMinimap
                 new AcceptableValueRange<float>(2f, 100f)));
             ShowObjectives = f.Bind("Layers", "ShowObjectives", true, "Objectives, the boss, downed teammates and danger pings.");
             ShowPickups = f.Bind("Layers", "ShowPickups", true, "Artifact, health and magnet pickups the game points at.");
+            ShowTrinkets = f.Bind("Layers", "ShowTrinkets", true, "Trinkets pickups in their own colour (only when the Trinkets mod is installed; also needs ShowPickups).");
             ShowTeammates = f.Bind("Layers", "ShowTeammates", true, "Other players.");
             ShowMoreEvents = f.Bind("Layers", "ShowMoreEvents", true, "MoreEvents targets and zones (only when MoreEvents is installed).");
             ShowMapFeatures = f.Bind("Layers", "ShowMapFeatures", true, "Geysers on the ice map (yellow bursts), tornadoes on the fire map (following them as they move) and teleport portals (bright when open).");
