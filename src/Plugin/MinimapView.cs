@@ -24,6 +24,7 @@ namespace SpellBrigadeMinimap
         static readonly Color FrameColor = new Color(0.85f, 0.88f, 0.95f, 0.9f);
         static readonly Color Background = new Color(0.09f, 0.09f, 0.1f, 0.92f);
         static readonly Color BadgeColor = new Color(0.08f, 0.08f, 0.09f, 0.95f);
+        const float TrinketBadge = 22f; // between the game's pickups (18) and health potions (24)
         static readonly Color Cream = new Color(253f / 255f, 248f / 255f, 206f / 255f, 1f);
         static readonly Color HealthColor = new Color(0.95f, 0.25f, 0.3f, 1f);
         static readonly Color ObjectiveColor = new Color(1f, 0.85f, 0.3f, 1f);
@@ -238,7 +239,7 @@ namespace SpellBrigadeMinimap
             layout.enabled = baked != null;
         }
 
-        public void Render(WorldScanner s, List<EventMarker> markers, ObjectiveDiscovery discovery, float yaw, float radius)
+        public void Render(WorldScanner s, List<EventMarker> markers, List<TrinketDot> trinkets, ObjectiveDiscovery discovery, float yaw, float radius)
         {
             lift = cfg.AvoidGameHud.Value
                 ? hud.Tick(Time.unscaledTime, Time.unscaledDeltaTime, HomeScreenBox(out bool bottom), bottom, canvas,
@@ -343,6 +344,7 @@ namespace SpellBrigadeMinimap
             foreach (var poi in s.Pois)
                 if (!(poi.Kind == PoiKind.Boss && s.Bosses.Count > 0 && cfg.ShowEnemies.Value)) // the boss icon below replaces the game's pointer
                     DrawPoi(poi, view, discovery, s.Objectives);
+            foreach (var t in trinkets) DrawTrinket(t, view, discovery);
             if (cfg.ShowEnemies.Value)
                 foreach (var b in s.Bosses) DrawPoint(boss, Color.white, MapMath.WorldToPanel(view, b), BossSize, half, clamp: true);
             if (cfg.ShowEnemies.Value)
@@ -500,6 +502,22 @@ namespace SpellBrigadeMinimap
             Color color = poi.Sprite != null ? poi.Color : KindColor(poi.Kind);
             float size = poi.Kind == PoiKind.Boss ? 24f : 20f;
             DrawPoint(sprite, color, p, size, view.HalfSize, poi.ClampToEdge);
+        }
+
+        /// <summary>
+        /// A Trinkets pickup, drawn like the game's potions: a dark badge with a ring and the trinket's glyph, both in
+        /// its colour (the look of Trinkets' buff slots). Only once found, like the game's pickups.
+        /// </summary>
+        void DrawTrinket(in TrinketDot t, in MapView view, ObjectiveDiscovery discovery)
+        {
+            if (cfg.HideUndiscoveredObjectives.Value && !discovery.IsKnown(t.Key)) return;
+            NVec2 p = MapMath.WorldToPanel(view, new NVec2(t.World.x, t.World.z));
+            if (!(round ? MapMath.IsInsideCircle(p, view.HalfSize) : MapMath.IsInside(p, view.HalfSize))) return;
+            Vector2 at = ToUnity(p);
+            icons.Place(disc, BadgeColor, at, TrinketBadge, 0f);
+            icons.Place(badgeRing, t.Color, at, TrinketBadge, 0f);
+            if (t.Icon != null) icons.Place(t.Icon, t.Color, at, TrinketBadge * 0.72f, 0f);
+            else icons.Place(disc, t.Color, at, TrinketBadge * 0.5f, 0f);
         }
 
         /// <summary>

@@ -21,6 +21,8 @@ namespace SpellBrigadeMinimap
         readonly MoreEventsBridge bridge = new MoreEventsBridge();
         readonly ObjectiveDiscovery discovery = new ObjectiveDiscovery();
         readonly List<EventMarker> markers = new List<EventMarker>();
+        readonly TrinketsBridge trinketsBridge = new TrinketsBridge();
+        readonly List<TrinketDot> trinkets = new List<TrinketDot>();
         IntPtr runPtr;
         float radius, runStartedAt = -1f, groundedSince = -1f, nextSpawnPointSearch;
         Vector3? spawnPoint;
@@ -64,7 +66,9 @@ namespace SpellBrigadeMinimap
             if (rm.Pointer != runPtr) StartRun(rm);
 
             scanner.Tick(now, cfg.ShowEnemies.Value, cfg.ShowObjectives.Value || cfg.ShowPickups.Value, cfg.ShowMapFeatures.Value || cfg.ShowGlyphs.Value);
-            discovery.Tick(now, scanner.Pois, scanner.Objectives, scanner.RitualCircles);
+            if (cfg.ShowPickups.Value && cfg.ShowTrinkets.Value) trinketsBridge.Collect(trinkets);
+            else trinkets.Clear();
+            discovery.Tick(now, scanner.Pois, scanner.Objectives, scanner.RitualCircles, trinkets);
 
             // Map the level as early as possible: from the player (even mid-air while dropping in), or from a
             // spawn point in the level if the player hasn't appeared yet.
@@ -90,7 +94,7 @@ namespace SpellBrigadeMinimap
             else markers.Clear();
 
             view.SetVisible(true);
-            view.Render(scanner, markers, discovery, cfg.RotateWithCamera.Value ? CameraYaw() : 0f, radius);
+            view.Render(scanner, markers, trinkets, discovery, cfg.RotateWithCamera.Value ? CameraYaw() : 0f, radius);
         }
 
         bool TryFindSpawnPoint(float now, out Vector3 point)

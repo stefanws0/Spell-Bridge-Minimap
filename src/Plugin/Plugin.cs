@@ -5,11 +5,12 @@ namespace SpellBrigadeMinimap
 {
     [BepInPlugin(Guid, Name, Version)]
     [BepInDependency(MoreEventsBridge.PluginGuid, BepInDependency.DependencyFlags.SoftDependency)]
+    [BepInDependency(TrinketsBridge.PluginGuid, BepInDependency.DependencyFlags.SoftDependency)]
     public class Plugin : BasePlugin
     {
         public const string Guid = "SpellBrigadeMinimap";
         public const string Name = "Minimap";
-        public const string Version = "1.3.3";
+        public const string Version = "1.3.4";
 
         public override void Load()
         {
