@@ -136,10 +136,10 @@ namespace SpellBrigadeMinimap
             if (Pressed(kb, cfg.ToggleKey.Value)) hidden = !hidden;
             if (Pressed(kb, cfg.ZoomInKey.Value)) radius = Mathf.Max(cfg.MinRadius.Value, radius / ZoomStep);
             if (Pressed(kb, cfg.ZoomOutKey.Value)) radius = Mathf.Min(cfg.MaxRadius.Value, radius * ZoomStep);
-            if (cfg.ObjectiveHotkeys.Value && kb.ctrlKey.isPressed)
+            if (cfg.ObjectiveHotkeys.Value && kb.ctrlKey.isPressed && kb.shiftKey.isPressed)
             {
-                if (kb.f9Key.wasPressedThisFrame) StartObjective(Objective.Sacrifice);
-                if (kb.f10Key.wasPressedThisFrame) StartObjective(Objective.Clean);
+                if (kb.rKey.wasPressedThisFrame) StartObjective(Objective.Sacrifice);
+                if (kb.gKey.wasPressedThisFrame) StartObjective(Objective.Clean);
             }
         }
 
