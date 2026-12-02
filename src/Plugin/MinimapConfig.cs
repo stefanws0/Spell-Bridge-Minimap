@@ -25,10 +25,16 @@ namespace SpellBrigadeMinimap
         public readonly ConfigEntry<EdgePointerMode> EdgePointers;
         public readonly ConfigEntry<float> TimerWarningSeconds;
         public readonly ConfigEntry<bool> ShowGlyphs, ShowOrderNumbers;
+        public readonly ConfigEntry<int> UpdatesPerSecond;
+        public readonly ConfigEntry<bool> TrackCreation;
+        public readonly ConfigEntry<string> ProvedHooks;
 
         public MinimapConfig(ConfigFile f)
         {
             Enabled = f.Bind("General", "Enabled", true, "Show the minimap during runs.");
+            UpdatesPerSecond = f.Bind("Performance", "UpdatesPerSecond", 30, "How many times a second the minimap is redrawn (0 = every frame). 30 looks the same and costs far less on a slower PC.");
+            TrackCreation = f.Bind("Performance", "TrackCreation", true, "Note objectives, tornadoes, portals and glyphs as the game creates them instead of searching the whole level for them again and again. Turn off only if something is missing from the map.");
+            ProvedHooks = f.Bind("Performance", "ProvedHooks", "", "Kept by the mod: which creation hooks were checked against a search of the level, for which game version.");
             ToggleKey = f.Bind("General", "ToggleKey", "M", "Key that hides or shows the minimap (Unity Input System key name, e.g. M, Tab, F6).");
             ZoomInKey = f.Bind("General", "ZoomInKey", "Equals", "Key that zooms in.");
             ZoomOutKey = f.Bind("General", "ZoomOutKey", "Minus", "Key that zooms out.");

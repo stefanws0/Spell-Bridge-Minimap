@@ -120,6 +120,7 @@ namespace SpellBrigadeMinimap
         float panelInset = SquareBorder;
         float lastSize = -1f, lastMargin = -1f, lastBottomOffset = -1f, lastLift = -1f, lift;
         readonly HudAvoider hud = new HudAvoider();
+        float lastRender;
         readonly Canvas canvas;
         const float HudGap = 8f;                 // canvas units kept between the game's panel and the minimap
         const float MaxHudMoveShare = 0.45f;     // never move more than this share of the screen height
@@ -241,8 +242,10 @@ namespace SpellBrigadeMinimap
 
         public void Render(WorldScanner s, List<EventMarker> markers, List<TrinketDot> trinkets, ObjectiveDiscovery discovery, float yaw, float radius)
         {
+            float sinceLast = lastRender > 0f ? Mathf.Clamp(Time.unscaledTime - lastRender, 0f, 0.25f) : Time.unscaledDeltaTime;
+            lastRender = Time.unscaledTime;
             lift = cfg.AvoidGameHud.Value
-                ? hud.Tick(Time.unscaledTime, Time.unscaledDeltaTime, HomeScreenBox(out bool bottom), bottom, canvas,
+                ? hud.Tick(Time.unscaledTime, sinceLast, HomeScreenBox(out bool bottom), bottom, canvas,
                     Mathf.Max(0.01f, canvas.scaleFactor), HudGap, MaxHudMoveShare * 1080f)
                 : 0f;
             ApplyLayout();

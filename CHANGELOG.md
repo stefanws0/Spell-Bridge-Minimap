@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.3.7
+- Much lighter on slower PCs. The map no longer searches the whole level for objectives, tornadoes, portals, glyphs and jellyfish several times a second: it notes them as the game creates them. On a slower PC each of those searches cost a dropped frame.
+- The map is redrawn 30 times a second instead of every frame (UpdatesPerSecond in the config; 0 = every frame).
+- Checking the game's HUD around the map's corner is spread over several frames.
+
 ## 1.3.6
 - Lighter on slower PCs: the map looks through the level about 5 times a second instead of about 18. Objectives are found in one search, and fixed map pieces (geysers, portals, ritual circles) are looked up in turns.
 
