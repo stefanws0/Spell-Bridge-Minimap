@@ -163,7 +163,6 @@ namespace SpellBrigadeMinimap
         /// <summary>A log of what the game's screen pointers do (for checking in game).</summary>
         readonly PointerNotes notes = new PointerNotes();
         OrderObjective orderObjective;
-        float nextOrderLookup;
         bool orderLogged;
         readonly HashSet<IntPtr> pillarsWithPointers = new HashSet<IntPtr>();
         readonly Dictionary<IntPtr, OrderObjectiveInteractable> pillarOfTarget = new Dictionary<IntPtr, OrderObjectiveInteractable>();
@@ -173,11 +172,12 @@ namespace SpellBrigadeMinimap
 
         /// <summary>Where the jellyfish (swamp event enemies) have left their damaging trail, right now.</summary>
         public readonly List<NVec2> TrailDots = new List<NVec2>();
-        // The jellyfish aren't in Enemy.AllEnemies (they're their own event enemy), so they're looked up once a
-        // second, as are their trails; their positions are read every enemy scan.
+        // The jellyfish aren't in Enemy.AllEnemies (they're their own event enemy), so they're looked up every
+        // other second, as are their trails; their positions are read every enemy scan.
         readonly List<JellyfishEventEnemyController> jellyfish = new List<JellyfishEventEnemyController>();
         readonly List<JellyfishDamageTrail> jellyTrails = new List<JellyfishDamageTrail>();
         float nextJellyLookup;
+        bool jellyTurn;
         bool jellyLogged;
 
         /// <summary>Bosses right now (drawn as their own icon, not a dot).</summary>
@@ -209,7 +209,6 @@ namespace SpellBrigadeMinimap
             GlyphColors.Reset();
             GlyphIcons.Reset();
             notes.Reset();
-            nextOrderLookup = 0f;
             orderLogged = false;
             orderNumbersLogged = false;
             circlesLogged = false;
@@ -238,6 +237,9 @@ namespace SpellBrigadeMinimap
             geyserLogs = 0;
             featuresLogged = false;
             nextEnemyScan = nextPoiScan = nextFeatureScan = 0f;
+            nextGeyserLookup = nextPortalLookup = nextCircleLookup = 0f;
+            portalOrchestrator = null;
+            loosePortals.Clear();
             HasCenter = false;
             AddElites(rm.Configuration);
             AddElites(rm.verdantMeadowsConfiguration);
@@ -265,7 +267,7 @@ namespace SpellBrigadeMinimap
                 if (now >= nextFeatureScan)
                 {
                     nextFeatureScan = now + FeatureInterval;
-                    ScanFeatures();
+                    ScanFeatures(now);
                 }
                 TrackTornadoes();
                 TrackGeysers();
@@ -449,17 +451,25 @@ namespace SpellBrigadeMinimap
             if (now >= nextJellyLookup)
             {
                 nextJellyLookup = now + 1f;
-                jellyfish.Clear();
-                jellyTrails.Clear();
+                // One search a second, taking turns: the jellyfish on one, their trails on the next.
+                jellyTurn = !jellyTurn;
                 try
                 {
-                    var found = UnityEngine.Object.FindObjectsOfType<JellyfishEventEnemyController>();
-                    for (int i = 0; i < found.Length; i++) if (found[i] != null) jellyfish.Add(found[i]);
-                    var trails = UnityEngine.Object.FindObjectsOfType<JellyfishDamageTrail>();
-                    for (int i = 0; i < trails.Length; i++) if (trails[i] != null) jellyTrails.Add(trails[i]);
+                    if (jellyTurn)
+                    {
+                        jellyfish.Clear();
+                        var found = UnityEngine.Object.FindObjectsOfType<JellyfishEventEnemyController>();
+                        for (int i = 0; i < found.Length; i++) if (found[i] != null) jellyfish.Add(found[i]);
+                    }
+                    else
+                    {
+                        jellyTrails.Clear();
+                        var trails = UnityEngine.Object.FindObjectsOfType<JellyfishDamageTrail>();
+                        for (int i = 0; i < trails.Length; i++) if (trails[i] != null) jellyTrails.Add(trails[i]);
+                    }
                 }
                 catch (Exception e) { LogOnce.Error("finding the jellyfish", e); }
-                if (!jellyLogged && jellyfish.Count > 0)
+                if (!jellyLogged && jellyfish.Count > 0 && !jellyTurn)
                 {
                     jellyLogged = true;
                     Mod.Log.LogInfo($"Jellyfish event: {jellyfish.Count} jellyfish, {jellyTrails.Count} trails.");
@@ -670,21 +680,16 @@ namespace SpellBrigadeMinimap
             return -1;
         }
 
-        /// <summary>Looks up the running order objective (once a second); null if there is none or it despawned.</summary>
+        /// <summary>The running order objective (looked up once a second); null if there is none or it despawned.</summary>
         void RefreshOrderObjective()
         {
-            float now = Time.unscaledTime;
-            if (now >= nextOrderLookup)
+            // Found by the objectives' own lookup (one search for every objective kind), not by a search of its own.
+            orderObjective = Objectives.OrderInLevel;
+            if (orderObjective != null && !orderLogged)
             {
-                nextOrderLookup = now + 1f;
-                try { orderObjective = UnityEngine.Object.FindObjectOfType<OrderObjective>(); }
-                catch (Exception e) { LogOnce.Error("finding the order objective", e); orderObjective = null; }
-                if (orderObjective != null && !orderLogged)
-                {
-                    orderLogged = true;
-                    var list = orderObjective.interactableObjects;
-                    Mod.Log.LogInfo($"Order objective found with {(list != null ? list.Count : 0)} mushrooms.");
-                }
+                orderLogged = true;
+                var list = orderObjective.interactableObjects;
+                Mod.Log.LogInfo($"Order objective found with {(list != null ? list.Count : 0)} mushrooms.");
             }
             if (orderObjective == null) return;
             try { _ = orderObjective.transform; }
@@ -701,44 +706,30 @@ namespace SpellBrigadeMinimap
             return p;
         }
 
+        // Looking something up by type walks every object in the level, so the lookups take turns: the fixed
+        // pieces (geysers, portals, glyphs) one per feature scan, each every SlowLookupSeconds; tornadoes, which
+        // blow in mid-run, every scan. What was found is kept and its state is read every scan as before.
+        const float SlowLookupSeconds = 3f;
+        float nextGeyserLookup, nextPortalLookup, nextCircleLookup;
+        PortalOrchestrator portalOrchestrator;
+        readonly List<Portal> loosePortals = new List<Portal>();
+        readonly HashSet<IntPtr> seenScratch = new HashSet<IntPtr>();
+        readonly List<IntPtr> goneScratch = new List<IntPtr>();
+
         /// <summary>Geysers (the ice map's traps) and teleport portals, with which portals are open.</summary>
-        void ScanFeatures()
+        void ScanFeatures(float now)
         {
             Features.Clear();
+            if (now >= nextGeyserLookup) { nextGeyserLookup = now + SlowLookupSeconds; FindGeysers(); }
+            else if (now >= nextPortalLookup) { nextPortalLookup = now + SlowLookupSeconds; FindPortals(); }
+            else if (now >= nextCircleLookup) { nextCircleLookup = now + SlowLookupSeconds; FindRitualCircles(); }
+            int traps = geysers.Count;
+
             int portals = 0, open = 0;
             try
             {
-                // Geysers stay put; keep each one's eruption timing across scans.
-                var found = UnityEngine.Object.FindObjectsOfType<GeyserController>();
-                var seen = new HashSet<IntPtr>();
-                for (int i = 0; i < found.Length; i++)
-                {
-                    var g = found[i];
-                    if (g == null || !g.isActiveAndEnabled) continue;
-                    seen.Add(g.Pointer);
-                    if (geysers.ContainsKey(g.Pointer)) continue;
-                    Vector3 p = g.transform.position;
-                    float erupt = Math.Max(0f, g.buildUpTimeInSeconds) + Math.Max(0f, g.activeTimeInSeconds);
-                    geysers[g.Pointer] = new TrackedGeyser
-                    {
-                        Controller = g,
-                        Pos = new NVec2(p.x, p.z),
-                        EruptSeconds = erupt,
-                        CycleSeconds = erupt + Math.Max(0f, g.cooldownTimeInSeconds),
-                    };
-                    if (geysers.Count == 1)
-                        Mod.Log.LogInfo($"Geyser timing: build-up {g.buildUpTimeInSeconds:0.##} s, active {g.activeTimeInSeconds:0.##} s, cooldown {g.cooldownTimeInSeconds:0.##} s.");
-                }
-                foreach (var key in geysers.Keys.Where(k => !seen.Contains(k)).ToList()) geysers.Remove(key);
-            }
-            catch (Exception e) { LogOnce.Error("finding geysers", e); }
-            int traps = geysers.Count;
-
-            try
-            {
-                var orchestrator = UnityEngine.Object.FindObjectOfType<PortalOrchestrator>();
-                var list = orchestrator != null ? orchestrator.portals : null;
-                var active = orchestrator != null ? orchestrator.activePortalIndices : null;
+                var list = portalOrchestrator != null ? portalOrchestrator.portals : null;
+                var active = portalOrchestrator != null ? portalOrchestrator.activePortalIndices : null;
                 if (list != null)
                 {
                     for (int i = 0; i < list.Count; i++)
@@ -751,9 +742,8 @@ namespace SpellBrigadeMinimap
                 }
                 else
                 {
-                    var all = UnityEngine.Object.FindObjectsOfType<Portal>();
-                    for (int i = 0; i < all.Length; i++)
-                        if (all[i] != null) AddPortal(all[i], true);
+                    for (int i = 0; i < loosePortals.Count; i++)
+                        if (loosePortals[i] != null && loosePortals[i].gameObject.activeInHierarchy) AddPortal(loosePortals[i], true);
                 }
 
                 void AddPortal(Portal portal, bool isOpen)
@@ -764,38 +754,14 @@ namespace SpellBrigadeMinimap
                     if (isOpen) open++;
                 }
             }
-            catch (Exception e) { LogOnce.Error("finding teleport portals", e); }
-
-            try
+            catch (Exception e)
             {
-                // The swamp's glyphs (ritual circles): they stay put, and the controller lights them one after
-                // another, picking the next one at random. Its list has every one, lit or not.
-                // The swamp has several controllers, each with its own glyphs.
-                var seen = new HashSet<IntPtr>();
-                var controllers = UnityEngine.Object.FindObjectsOfType<MagicCircleController>();
-                for (int k = 0; k < controllers.Length; k++)
-                {
-                    var list = controllers[k] != null ? controllers[k].magicCircles : null;
-                    if (list != null)
-                        for (int i = 0; i < list.Count; i++) Track(list[i], k * 100 + i);
-                }
-                // Also every glyph in the scene the controller's list doesn't hold (in case it holds templates).
-                var found = UnityEngine.Object.FindObjectsOfType<MagicCircle>();
-                for (int i = 0; i < found.Length; i++)
-                    if (found[i] != null && !seen.Contains(found[i].Pointer)) Track(found[i], -1);
-                foreach (var key in ritualCircles.Keys.Where(k => !seen.Contains(k)).ToList()) ritualCircles.Remove(key);
-
-                void Track(MagicCircle c, int index)
-                {
-                    // Prefabs and other assets aren't in a scene: they're not on the map.
-                    if (c == null || !c.gameObject.scene.IsValid()) return;
-                    seen.Add(c.Pointer);
-                    if (!ritualCircles.TryGetValue(c.Pointer, out var t))
-                        ritualCircles[c.Pointer] = t = new TrackedCircle { Circle = c };
-                    t.Index = index;
-                }
+                // destroyed since the last lookup: found again on the next one
+                LogOnce.Error("reading teleport portals", e);
+                portalOrchestrator = null;
+                loosePortals.Clear();
+                nextPortalLookup = 0f;
             }
-            catch (Exception e) { LogOnce.Error("finding ritual circles", e); }
 
             tornadoTransforms.Clear();
             try
@@ -811,6 +777,91 @@ namespace SpellBrigadeMinimap
                 featuresLogged = true;
                 Mod.Log.LogInfo($"Map features: {traps} geysers, {portals} portals ({open} open), {tornadoTransforms.Count} tornadoes, {ritualCircles.Count} ritual circles.");
             }
+        }
+
+        void FindGeysers()
+        {
+            try
+            {
+                // Geysers stay put; keep each one's eruption timing across scans.
+                var found = UnityEngine.Object.FindObjectsOfType<GeyserController>();
+                seenScratch.Clear();
+                for (int i = 0; i < found.Length; i++)
+                {
+                    var g = found[i];
+                    if (g == null || !g.isActiveAndEnabled) continue;
+                    seenScratch.Add(g.Pointer);
+                    if (geysers.ContainsKey(g.Pointer)) continue;
+                    Vector3 p = g.transform.position;
+                    float erupt = Math.Max(0f, g.buildUpTimeInSeconds) + Math.Max(0f, g.activeTimeInSeconds);
+                    geysers[g.Pointer] = new TrackedGeyser
+                    {
+                        Controller = g,
+                        Pos = new NVec2(p.x, p.z),
+                        EruptSeconds = erupt,
+                        CycleSeconds = erupt + Math.Max(0f, g.cooldownTimeInSeconds),
+                    };
+                    if (geysers.Count == 1)
+                        Mod.Log.LogInfo($"Geyser timing: build-up {g.buildUpTimeInSeconds:0.##} s, active {g.activeTimeInSeconds:0.##} s, cooldown {g.cooldownTimeInSeconds:0.##} s.");
+                }
+                goneScratch.Clear();
+                foreach (var key in geysers.Keys) if (!seenScratch.Contains(key)) goneScratch.Add(key);
+                for (int i = 0; i < goneScratch.Count; i++) geysers.Remove(goneScratch[i]);
+            }
+            catch (Exception e) { LogOnce.Error("finding geysers", e); }
+        }
+
+        void FindPortals()
+        {
+            try
+            {
+                // The orchestrator is kept for as long as it lives; without one, the loose portals in the level.
+                if (portalOrchestrator != null) return;
+                portalOrchestrator = UnityEngine.Object.FindObjectOfType<PortalOrchestrator>();
+                loosePortals.Clear();
+                if (portalOrchestrator != null) return;
+                var all = UnityEngine.Object.FindObjectsOfType<Portal>();
+                for (int i = 0; i < all.Length; i++)
+                    if (all[i] != null) loosePortals.Add(all[i]);
+            }
+            catch (Exception e) { LogOnce.Error("finding teleport portals", e); }
+        }
+
+        void FindRitualCircles()
+        {
+            try
+            {
+                // The swamp's glyphs (ritual circles): they stay put, and the controller lights them one after
+                // another, picking the next one at random. Its list has every one, lit or not.
+                // The swamp has several controllers, each with its own glyphs.
+                var seen = seenScratch;
+                seen.Clear();
+                var controllers = UnityEngine.Object.FindObjectsOfType<MagicCircleController>();
+                for (int k = 0; k < controllers.Length; k++)
+                {
+                    var list = controllers[k] != null ? controllers[k].magicCircles : null;
+                    if (list != null)
+                        for (int i = 0; i < list.Count; i++) Track(list[i], k * 100 + i);
+                }
+                // Also every glyph in the scene the controller's list doesn't hold (in case it holds templates).
+                var found = UnityEngine.Object.FindObjectsOfType<MagicCircle>();
+                for (int i = 0; i < found.Length; i++)
+                    if (found[i] != null && !seen.Contains(found[i].Pointer)) Track(found[i], -1);
+                goneScratch.Clear();
+                foreach (var key in ritualCircles.Keys) if (!seen.Contains(key)) goneScratch.Add(key);
+                for (int i = 0; i < goneScratch.Count; i++) ritualCircles.Remove(goneScratch[i]);
+
+                void Track(MagicCircle c, int index)
+                {
+                    // Prefabs and other assets aren't in a scene: they're not on the map.
+                    if (c == null || !c.gameObject.scene.IsValid()) return;
+                    seen.Add(c.Pointer);
+                    if (!ritualCircles.TryGetValue(c.Pointer, out var t))
+                        ritualCircles[c.Pointer] = t = new TrackedCircle { Circle = c };
+                    t.Index = index;
+                }
+            }
+            catch (Exception e) { LogOnce.Error("finding ritual circles", e); }
         }
 
         /// <summary>

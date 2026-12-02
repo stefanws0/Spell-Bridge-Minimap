@@ -85,7 +85,10 @@ namespace SpellBrigadeMinimap
         CaptureObjectiveManager capture;
         SacrificeObjectiveManager sacrifice;
         HuntTargetObjective hunt;
+        /// <summary>The level's order objective, running or not (for the numbered pillars); found by <see cref="Lookup"/>.</summary>
+        public OrderObjective OrderInLevel { get; private set; }
         float nextLookup;
+        bool huntSkip;
 
         /// <summary>Each running timed objective's time left (by its icon name, see <see cref="GameIcons"/>) and when it was read.</summary>
         readonly Dictionary<string, float> timeLeft = new Dictionary<string, float>();
@@ -104,6 +107,7 @@ namespace SpellBrigadeMinimap
             pieceIcons.Clear();
             keys.Clear();
             collect = null;
+            OrderInLevel = null;
             push = null;
             herd = null;
             petrified = null;
@@ -235,22 +239,43 @@ namespace SpellBrigadeMinimap
 
         void Lookup()
         {
+            // One search for every kind of objective (they share a base class) instead of one search per kind.
+            collect = null; push = null; herd = null; petrified = null; clean = null;
+            order = null; capture = null; sacrifice = null; hunt = null;
+            OrderInLevel = null;
+            bool huntInLevel = false;
             try
             {
-                collect = Active(UObject.FindObjectOfType<CollectObjectiveManager>());
-                push = Active(UObject.FindObjectOfType<PushObjectiveManager>());
-                herd = Active(UObject.FindObjectOfType<HerdingObjectiveManager>());
-                petrified = Active(UObject.FindObjectOfType<PetrifiedEnemiesObjectiveManager>());
-                clean = Active(UObject.FindObjectOfType<CleanObjectiveManager>());
-                order = Active(UObject.FindObjectOfType<OrderObjective>());
-                capture = Active(UObject.FindObjectOfType<CaptureObjectiveManager>());
-                sacrifice = Active(UObject.FindObjectOfType<SacrificeObjectiveManager>());
-                hunt = Active(UObject.FindObjectOfType<HuntTargetObjective>());
+                var managers = UObject.FindObjectsOfType<ObjectiveManagerBase>();
+                for (int i = 0; i < managers.Length; i++)
+                {
+                    var m = managers[i];
+                    if (m == null) continue;
+                    if (Take(m, ref collect) || Take(m, ref push) || Take(m, ref herd) || Take(m, ref petrified)
+                        || Take(m, ref clean) || Take(m, ref capture) || Take(m, ref sacrifice)) continue;
+                    var o = m.TryCast<OrderObjective>();
+                    if (o != null)
+                    {
+                        if (OrderInLevel == null) OrderInLevel = o;
+                        if (order == null) order = Active(o);
+                        continue;
+                    }
+                    var h = m.TryCast<HuntTargetObjective>();
+                    if (h != null)
+                    {
+                        huntInLevel = true;
+                        if (hunt == null) hunt = Active(h);
+                    }
+                }
             }
             catch (Exception e) { LogOnce.Error("finding the objectives", e); }
             try { GooColour = ReadGooColour(); }
             catch (Exception e) { LogOnce.Error("reading the clean objective's goo colour", e); GooColour = null; }
 
+            // Hunt targets: every lookup while a hunt objective is in the level, every other one otherwise
+            // (in case a target is ever out before its objective).
+            huntSkip = !huntSkip;
+            if (!huntInLevel && huntSkip) return;
             HuntTargets.Clear();
             try
             {
@@ -264,6 +289,15 @@ namespace SpellBrigadeMinimap
                 if (HuntTargets.Count > 0) Once("hunt", $"Hunt objective: {HuntTargets.Count} target(s).");
             }
             catch (Exception e) { LogOnce.Error("finding hunt targets", e); }
+        }
+
+        /// <summary>Fills an empty slot when the manager is of that slot's kind (and running); true when it is of that kind.</summary>
+        static bool Take<T>(ObjectiveManagerBase manager, ref T slot) where T : ObjectiveManagerBase
+        {
+            var cast = manager.TryCast<T>();
+            if (cast == null) return false;
+            if (slot == null) slot = Active(cast);
+            return true;
         }
 
         /// <summary>
