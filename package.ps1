@@ -20,7 +20,7 @@ $manifest = Get-Content "$root\thunderstore\manifest.json" -Raw | ConvertFrom-Js
 $stage = Join-Path $root "dist\stage"
 if (Test-Path $stage) { Remove-Item $stage -Recurse -Force }
 New-Item -ItemType Directory -Force $stage | Out-Null
-Copy-Item "$root\thunderstore\manifest.json", "$root\thunderstore\README.md", "$root\thunderstore\icon.png" $stage
+Copy-Item "$root\thunderstore\manifest.json", "$root\thunderstore\README.md", "$root\thunderstore\icon.png", "$root\CHANGELOG.md" $stage
 Copy-Item "$root\src\Plugin\bin\Release\net6.0\SpellBrigadeMinimap.dll" $stage
 
 $zip = Join-Path $root ("dist\Minimap-" + $manifest.version_number + ".zip")
