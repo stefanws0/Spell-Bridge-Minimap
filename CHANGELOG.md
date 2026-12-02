@@ -1,5 +1,8 @@
 # Changelog
 
+## 1.3.6
+- Lighter on slower PCs: the map looks through the level about 5 times a second instead of about 18. Objectives are found in one search, and fixed map pieces (geysers, portals, ritual circles) are looked up in turns.
+
 ## 1.3.5
 - Added this changelog, so the Thunderstore changelog page shows what changed in each version.
 

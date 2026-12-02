@@ -26,6 +26,7 @@ shared with everyone running it.
 
 The full list is on the Changelog tab.
 
+- 1.3.6: lighter on slower PCs (far fewer searches through the level each second)
 - 1.3.5: added a changelog page
 - 1.3.4: Trinkets pickups (from the Trinkets mod, when installed) on the map in their own colour, like the potions, once found (ShowTrinkets)
 - 1.3.3: the sacrifice objective's red circle and the clean objective's patch of goo on the map, at their real size; only the goo that's still left is drawn
