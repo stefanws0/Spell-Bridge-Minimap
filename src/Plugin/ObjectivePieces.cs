@@ -88,7 +88,8 @@ namespace SpellBrigadeMinimap
         /// <summary>The level's order objective, running or not (for the numbered pillars); found by <see cref="Lookup"/>.</summary>
         public OrderObjective OrderInLevel { get; private set; }
         float nextLookup;
-        bool huntSkip;
+        readonly List<ObjectiveManagerBase> managerScratch = new List<ObjectiveManagerBase>();
+        readonly List<HuntTarget> huntScratch = new List<HuntTarget>();
 
         /// <summary>Each running timed objective's time left (by its icon name, see <see cref="GameIcons"/>) and when it was read.</summary>
         readonly Dictionary<string, float> timeLeft = new Dictionary<string, float>();
@@ -246,8 +247,9 @@ namespace SpellBrigadeMinimap
             bool huntInLevel = false;
             try
             {
-                var managers = UObject.FindObjectsOfType<ObjectiveManagerBase>();
-                for (int i = 0; i < managers.Length; i++)
+                Spawned.Objectives.Active(Time.unscaledTime, LookupSeconds, managerScratch);
+                var managers = managerScratch;
+                for (int i = 0; i < managers.Count; i++)
                 {
                     var m = managers[i];
                     if (m == null) continue;
@@ -272,15 +274,14 @@ namespace SpellBrigadeMinimap
             try { GooColour = ReadGooColour(); }
             catch (Exception e) { LogOnce.Error("reading the clean objective's goo colour", e); GooColour = null; }
 
-            // Hunt targets: every lookup while a hunt objective is in the level, every other one otherwise
-            // (in case a target is ever out before its objective).
-            huntSkip = !huntSkip;
-            if (!huntInLevel && huntSkip) return;
+            // Hunt targets (without a creation hook: searched for on every lookup while a hunt objective is in
+            // the level, every other one otherwise).
             HuntTargets.Clear();
             try
             {
-                var hunted = UObject.FindObjectsOfType<HuntTarget>();
-                for (int i = 0; i < hunted.Length; i++)
+                Spawned.HuntTargets.Active(Time.unscaledTime, huntInLevel ? LookupSeconds : 2f * LookupSeconds, huntScratch);
+                var hunted = huntScratch;
+                for (int i = 0; i < hunted.Count; i++)
                     if (hunted[i] != null && hunted[i].isActiveAndEnabled)
                     {
                         var t = hunted[i].transform;

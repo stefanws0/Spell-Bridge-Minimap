@@ -10,12 +10,13 @@ namespace SpellBrigadeMinimap
     {
         public const string Guid = "SpellBrigadeMinimap";
         public const string Name = "Minimap";
-        public const string Version = "1.3.6";
+        public const string Version = "1.3.7";
 
         public override void Load()
         {
             Mod.Log = Log;
             Mod.Settings = new MinimapConfig(Config);
+            Spawned.Install();
             AddComponent<MinimapBehaviour>();
             Log.LogInfo($"{Name} {Version} loaded");
         }

@@ -24,7 +24,7 @@ namespace SpellBrigadeMinimap
         readonly TrinketsBridge trinketsBridge = new TrinketsBridge();
         readonly List<TrinketDot> trinkets = new List<TrinketDot>();
         IntPtr runPtr;
-        float radius, runStartedAt = -1f, groundedSince = -1f, nextSpawnPointSearch;
+        float radius, runStartedAt = -1f, groundedSince = -1f, nextSpawnPointSearch, nextDraw;
         Vector3? spawnPoint;
         bool hidden;
 
@@ -55,6 +55,15 @@ namespace SpellBrigadeMinimap
             var cfg = Mod.Settings;
             float now = Time.unscaledTime;
             HandleKeys(cfg);
+
+            // Redrawn a fixed number of times a second (30 by default), not every frame: the keys above still
+            // answer at once.
+            int rate = cfg.UpdatesPerSecond.Value;
+            if (rate > 0)
+            {
+                if (now < nextDraw) return;
+                nextDraw = now + 1f / Math.Max(5, rate) - 0.002f;
+            }
 
             var rm = RunManager.Instance;
             if (rm == null)
@@ -114,6 +123,7 @@ namespace SpellBrigadeMinimap
             EndRun();
             runPtr = rm.Pointer;
             scanner.ResetRun(rm);
+            Spawned.NewRun(Time.unscaledTime);
             DebugImages.BeginRun();
             runStartedAt = groundedSince = -1f;
             spawnPoint = null;

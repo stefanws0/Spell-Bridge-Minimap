@@ -15,7 +15,8 @@ namespace SpellBrigadeMinimap
     /// </summary>
     internal sealed class HudAvoider
     {
-        const float RefreshSeconds = 3f;       // re-list the UI pieces near the corner
+        const float RefreshSeconds = 3f;       // re-list the UI pieces near the corner (the first few times)
+        const float LaterRefreshSeconds = 30f; // ... and after that: the search for canvases walks the whole level
         const float ScanSeconds = 0.25f;       // re-measure them
         const float MaxPieceShare = 0.4f;      // bigger than this share of the screen: a backdrop, not a panel
         const float MoveSpeed = 900f;          // canvas units per second
@@ -26,6 +27,10 @@ namespace SpellBrigadeMinimap
         readonly List<(long, ScreenBox)> boxes = new List<(long, ScreenBox)>();
         readonly Il2CppStructArray<Vector3> corners = new Il2CppStructArray<Vector3>(4);
         readonly HashSet<string> logged = new HashSet<string>();
+        readonly List<Canvas> canvasQueue = new List<Canvas>();
+        readonly List<Graphic> building = new List<Graphic>();
+        ScreenBox nearBox;
+        int refreshes;
         float nextRefresh, nextScan, target, current;
         int logs;
 
@@ -33,6 +38,9 @@ namespace SpellBrigadeMinimap
         {
             clearance.Reset();
             candidates.Clear();
+            canvasQueue.Clear();
+            building.Clear();
+            refreshes = 0;
             nextRefresh = nextScan = target = current = 0f;
         }
 
@@ -48,15 +56,16 @@ namespace SpellBrigadeMinimap
             {
                 if (now >= nextRefresh)
                 {
-                    nextRefresh = now + RefreshSeconds;
-                    Refresh(home, own);
+                    nextRefresh = now + (refreshes++ < 3 ? RefreshSeconds : LaterRefreshSeconds);
+                    BeginRefresh(home, own);
                 }
+                if (canvasQueue.Count > 0) RefreshOneCanvas();
                 if (now >= nextScan)
                 {
                     nextScan = now + ScanSeconds;
                     boxes.Clear();
                     foreach (var g in candidates)
-                        if (Visible(g) && TryBox(g, out var box)) boxes.Add((g.Pointer.ToInt64(), box));
+                        if (g != null && Visible(g) && TryBox(g, out var box)) boxes.Add((g.Pointer.ToInt64(), box));
                     float px = clearance.Update(now, home, bottomCorner, boxes);
                     float wanted = px > 0f ? Math.Min(px / scale + gap, maxMove) : 0f;
                     if (wanted > target + 0.5f) LogCause(home, bottomCorner, wanted);
@@ -72,12 +81,17 @@ namespace SpellBrigadeMinimap
             return current;
         }
 
-        /// <summary>Lists the UI pieces on other screen-space canvases that sit within reach of the minimap's corner.</summary>
-        void Refresh(in ScreenBox home, Canvas own)
+        /// <summary>
+        /// Starts re-listing the UI pieces on other screen-space canvases that sit within reach of the minimap's
+        /// corner. Only the canvases are found here; their pieces are gone through one canvas per redraw
+        /// (<see cref="RefreshOneCanvas"/>), so no single frame carries the whole job.
+        /// </summary>
+        void BeginRefresh(in ScreenBox home, Canvas own)
         {
-            candidates.Clear();
+            canvasQueue.Clear();
+            building.Clear();
             float reach = (home.YMax - home.YMin) * 1.5f;
-            var near = new ScreenBox(home.XMin - reach, home.YMin - reach, home.XMax + reach, home.YMax + reach);
+            nearBox = new ScreenBox(home.XMin - reach, home.YMin - reach, home.XMax + reach, home.YMax + reach);
             var canvases = UObject.FindObjectsOfType<Canvas>();
             for (int c = 0; c < canvases.Length; c++)
             {
@@ -85,15 +99,33 @@ namespace SpellBrigadeMinimap
                 if (canvas == null || !canvas.isActiveAndEnabled || !canvas.isRootCanvas) continue;
                 if (canvas.renderMode == RenderMode.WorldSpace) continue;
                 if (own != null && canvas.Pointer == own.Pointer) continue;
-                var graphics = canvas.GetComponentsInChildren<Graphic>(false);
-                for (int i = 0; i < graphics.Length; i++)
+                canvasQueue.Add(canvas);
+            }
+        }
+
+        void RefreshOneCanvas()
+        {
+            var canvas = canvasQueue[canvasQueue.Count - 1];
+            canvasQueue.RemoveAt(canvasQueue.Count - 1);
+            try
+            {
+                if (canvas != null && canvas.isActiveAndEnabled)
                 {
-                    var g = graphics[i];
-                    if (g == null || !TryBox(g, out var box) || !box.Overlaps(near)) continue;
-                    if (g.GetComponentInParent<ScreenPointer>() != null) continue; // off-screen pointers glide along the edges
-                    candidates.Add(g);
+                    var graphics = canvas.GetComponentsInChildren<Graphic>(false);
+                    for (int i = 0; i < graphics.Length; i++)
+                    {
+                        var g = graphics[i];
+                        if (g == null || !TryBox(g, out var box) || !box.Overlaps(nearBox)) continue;
+                        if (g.GetComponentInParent<ScreenPointer>() != null) continue; // off-screen pointers glide along the edges
+                        building.Add(g);
+                    }
                 }
             }
+            catch (Exception e) { LogOnce.Error("listing the game's HUD pieces", e); }
+            if (canvasQueue.Count > 0) return;
+            candidates.Clear();
+            candidates.AddRange(building);
+            building.Clear();
         }
 
         static bool Visible(Graphic g)
