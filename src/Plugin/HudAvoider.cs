@@ -16,7 +16,7 @@ namespace SpellBrigadeMinimap
     internal sealed class HudAvoider
     {
         const float RefreshSeconds = 3f;       // re-list the UI pieces near the corner (the first few times)
-        const float LaterRefreshSeconds = 10f; // ... and after that: the search for canvases walks the whole level
+        const float LaterRefreshSeconds = 30f; // ... and after that: the search for canvases walks the whole level
         const float ScanSeconds = 0.25f;       // re-measure them
         const float MaxPieceShare = 0.4f;      // bigger than this share of the screen: a backdrop, not a panel
         const float MoveSpeed = 900f;          // canvas units per second

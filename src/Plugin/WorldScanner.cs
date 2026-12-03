@@ -699,7 +699,7 @@ namespace SpellBrigadeMinimap
         // pieces (geysers, portals, glyphs) one per feature scan, each every SlowLookupSeconds; tornadoes, which
         // blow in mid-run, every scan. What was found is kept and its state is read every scan as before.
         const float SlowLookupSeconds = 3f;
-        const float GeyserRecheckSeconds = 45f;
+        const float GeyserRecheckSeconds = 90f;
         int geyserLookups;
         readonly List<Tornado> tornadoScratch = new List<Tornado>();
         readonly List<PortalOrchestrator> orchestratorScratch = new List<PortalOrchestrator>();

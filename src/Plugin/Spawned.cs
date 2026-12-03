@@ -203,7 +203,7 @@ namespace SpellBrigadeMinimap
                 if (awake == null) throw new MissingMethodException(typeof(T).Name, "Awake");
                 harmony.Patch(awake, postfix: new HarmonyMethod(typeof(Spawned).GetMethod(postfix, System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic)));
                 live.Hooked = true;
-                live.Trusted = proved.Contains(live.What);
+                live.Trusted = proved.Contains(live.What) || proved.Count >= 3;
                 on++;
             }
             catch (Exception e)
@@ -221,10 +221,27 @@ namespace SpellBrigadeMinimap
                 Collect(Objectives, names); Collect(HuntTargets, names); Collect(Tornadoes, names);
                 Collect(Jellyfish, names); Collect(JellyTrails, names); Collect(PortalOrchestrators, names);
                 Collect(Portals, names); Collect(CircleControllers, names); Collect(Circles, names);
+                // Three kinds proved: the hooks work in this game version, so the kinds that have not turned up
+                // yet (tornadoes, jellyfish...) are trusted too and no longer searched for once a minute.
+                if (names.Count >= 3 && !allTrusted)
+                {
+                    allTrusted = true;
+                    TrustRest(Objectives); TrustRest(HuntTargets); TrustRest(Tornadoes); TrustRest(Jellyfish);
+                    TrustRest(JellyTrails); TrustRest(PortalOrchestrators); TrustRest(Portals);
+                    TrustRest(CircleControllers); TrustRest(Circles);
+                }
+
                 Mod.Settings.ProvedHooks.Value = gameKey + "|" + string.Join(",", names);
                 Mod.Log.LogInfo($"Creation hook for {live.What} checked against a search of the level: nothing missed.");
             }
             catch { }
+        }
+
+        static bool allTrusted;
+
+        static void TrustRest<T>(Live<T> live) where T : Behaviour
+        {
+            if (live.Hooked && !live.Broken) live.Trusted = true;
         }
 
         static void Collect<T>(Live<T> live, List<string> names) where T : Behaviour
